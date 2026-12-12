@@ -135,6 +135,46 @@ bool check_delta_colors(lv_obj_t* screens[2], const char* output) {
     return true;
 }
 
+bool check_firmware_notice(lv_obj_t* screens[2], const char* output) {
+    NightscoutData data;
+    data.ok = true; data.sgv_mmol = 4.6f; data.delta_mmol = -0.2f;
+    data.iob = 9.77f; data.cob = 40; data.batteryPct = 78;
+    data.update_time_ms = uint64_t(std::time(nullptr) - 120) * 1000;
+    const float bounds[] = {3.5f, 4.5f, 7.5f, 9.5f};
+    std::memcpy(data.sgvBounds, bounds, sizeof(bounds));
+    std::strcpy(data.trend, "Flat");
+    for (int index = 0; index < 2; ++index) {
+        auto* label = find_label(screens[index], "обновите прошивку");
+        if (!label || !lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) return false;
+        lv_screen_load(screens[index]);
+        if (index) { clock_set_update_available(true); clock_update_full(data); }
+        else { main_set_update_available(true); main_update_full(data); }
+        advance(600);
+        if (lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)
+            || rgb(lv_obj_get_style_text_color(label, LV_PART_MAIN)) != 0xFFFFFF) return false;
+        if (lv_display_get_horizontal_resolution(nullptr) != 320
+            || lv_display_get_vertical_resolution(nullptr) != screen_height) return false;
+        if (output) {
+            char path[256];
+            std::snprintf(path, sizeof(path), "%s/firmware-notice-%s.ppm", output, index ? "clock" : "main");
+            screenshot(path);
+            if (!index) {
+                data.sgv_mmol = 1.1f;
+                main_update_full(data); advance(600);
+                std::snprintf(path, sizeof(path), "%s/firmware-notice-low.ppm", output);
+                screenshot(path);
+                data.sgv_mmol = 4.6f;
+            }
+        }
+        if (index) clock_set_update_available(false);
+        else main_set_update_available(false);
+        if (!lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) return false;
+        if (lv_mem_test() != LV_RESULT_OK) return false;
+    }
+    std::puts("PASS: white update notice, hidden/current state, both screens and native display size");
+    return true;
+}
+
 #if defined(BOARD_M5CORE_S3)
 unsigned navigation_actions;
 ui_navigation::Action last_navigation_action;
@@ -252,6 +292,9 @@ int main(int argc, char** argv) {
 #endif
     lv_obj_t* screens[] = {main_screen, clock_screen};
     if (!check_delta_colors(screens, argc > 1 ? argv[1] : nullptr)) return 7;
+    if (!check_firmware_notice(screens, argc > 1 ? argv[1] : nullptr)) return 12;
+    main_set_update_available(true);
+    clock_set_update_available(true);
     NightscoutData data;
     data.ok = true;
     data.iob = 1.25f;

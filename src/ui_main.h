@@ -6,3 +6,4 @@
 lv_obj_t* ui_main_create();
 
 void main_update_full(const NightscoutData& ns);
+void main_set_update_available(bool available);

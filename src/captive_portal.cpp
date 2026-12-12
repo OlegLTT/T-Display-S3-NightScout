@@ -1045,6 +1045,7 @@ bool CaptivePortal::begin(LogBuffer* logs, SettingsStore* store, AppSettings* se
     noCache();
     if (!otaAuthorized()) return;
     if (_ota.busy() || _restartPending) { _srv.send(409, "text/plain; charset=utf-8", "Обновление или перезапуск уже выполняется."); return; }
+    if (_ota.checkingAvailability()) { _srv.send(409, "text/plain; charset=utf-8", "Проверяется версия прошивки. Повторите через несколько секунд."); return; }
     if (!_ota.startGithub()) { _srv.send(503, "text/plain; charset=utf-8", _ota.status().message); return; }
     _srv.send(202, "application/json; charset=utf-8", otaStatusJson());
   });
@@ -1166,6 +1167,7 @@ void CaptivePortal::handleOtaUpload() {
     }
     _uploadEnded = false;
     _uploadRejected = true;
+    if (_ota.checkingAvailability()) return;
     if (!ota_image::token(_otaToken, _srv.header("X-OTA-Token").c_str()) || _ota.busy() || _restartPending) return;
     const String sizeText = _srv.arg("size");
     uint32_t size = 0;
@@ -1184,6 +1186,7 @@ void CaptivePortal::handleOtaUpload() {
 
 void CaptivePortal::finishOtaUpload() {
   if (!otaAuthorized()) return;
+  if (!_uploadOwned && _ota.checkingAvailability()) { _srv.send(409, "text/plain; charset=utf-8", "Проверяется версия прошивки. Повторите через несколько секунд."); return; }
   if (!_uploadOwned) { _srv.send(409, "text/plain; charset=utf-8", "Файл не принят или обновление уже выполняется."); return; }
   if (!_uploadEnded && !_uploadRejected) _ota.abort("Загрузка файла не завершена.");
   if (_uploadEnded && !_uploadRejected) _ota.finish();

@@ -6,4 +6,5 @@
 lv_obj_t* ui_clock_create();
 
 void clock_update_full(const NightscoutData& ns);
+void clock_set_update_available(bool available);
 

@@ -498,6 +498,14 @@ static void tickNightscout() {
   }
 }
 
+// Only the main task touches LVGL; HTTPS metadata checks run in a separate task.
+static void tickFirmwareNotice() {
+  portal.checkFirmwareUpdates(millis(), !g_ns.isBusy() && !g_ns.isUpdateWanted());
+  const bool available = portal.firmwareUpdateAvailable();
+  main_set_update_available(available);
+  clock_set_update_available(available);
+}
+
 // Периодическая синхронизация времени при доступном Wi-Fi.
 static void tickTimeResync() {
   if (WiFi.status() != WL_CONNECTED) return;
@@ -526,6 +534,8 @@ static void tickPortal() {
   wifiMgr.tick();
   tickNightscout();
 #endif
+
+  tickFirmwareNotice();
 
   static uint32_t lastKick = 0;
   uint32_t nowMs = millis();
@@ -742,6 +752,7 @@ void loop() {
   wifiMgr.tick();
 
   tickNightscout();
+  tickFirmwareNotice();
 #if defined(BOARD_USES_M5UNIFIED) || defined(BOARD_TDISPLAY_S3)
   tickAlarm();
 #endif

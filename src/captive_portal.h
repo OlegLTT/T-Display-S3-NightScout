@@ -22,6 +22,8 @@ public:
     _restartPending = true; _restartAt = millis(); _restartDelay = 150;
   }
   bool updating() const { return _ota.busy(); }
+  void checkFirmwareUpdates(uint32_t now, bool networkIdle) { _ota.tickAvailability(now, networkIdle && !_active); }
+  bool firmwareUpdateAvailable() const { return _ota.updateAvailable(); }
   const String& apSsid() const { return _apSsid; }
   const String& apPass() const { return _apPass; }
   IPAddress apIP() const { return _apIP; }

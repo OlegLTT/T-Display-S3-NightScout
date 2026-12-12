@@ -39,6 +39,51 @@ FirmwareUpdate::Status FirmwareUpdate::status() const {
     return value;
 }
 bool FirmwareUpdate::busy() const { return active(status().state); }
+bool FirmwareUpdate::updateAvailable() const {
+    portENTER_CRITICAL(&_lock);
+    const bool value = _monitor.available();
+    portEXIT_CRITICAL(&_lock);
+    return value;
+}
+bool FirmwareUpdate::checkingAvailability() const {
+    portENTER_CRITICAL(&_lock);
+    const bool value = _checkingAvailability;
+    portEXIT_CRITICAL(&_lock);
+    return value;
+}
+void FirmwareUpdate::tickAvailability(uint32_t now, bool networkIdle) {
+    const bool online = WiFi.status() == WL_CONNECTED
+        && time(nullptr) > app_constants::valid_epoch_seconds;
+    portENTER_CRITICAL(&_lock);
+    const bool start = _monitor.due(now, online,
+        networkIdle && !_checkingAvailability && !active(_status.state));
+    if (start) _checkingAvailability = true;
+    portEXIT_CRITICAL(&_lock);
+    if (!start) return;
+    if (!capacity() || xTaskCreate([](void* instance) {
+        static_cast<FirmwareUpdate*>(instance)->checkAvailability();
+        vTaskDelete(nullptr);
+    }, "firmware-check", 12288, this, 1, nullptr) != pdPASS) {
+        portENTER_CRITICAL(&_lock);
+        _monitor.complete(now, nullptr, version());
+        _checkingAvailability = false;
+        portEXIT_CRITICAL(&_lock);
+    }
+}
+void FirmwareUpdate::recordManifest(const Manifest* manifest) {
+    portENTER_CRITICAL(&_lock);
+    _monitor.complete(millis(), manifest ? manifest->version : nullptr, version());
+    portEXIT_CRITICAL(&_lock);
+}
+void FirmwareUpdate::checkAvailability() {
+    Manifest manifest;
+    char reason[192];
+    const bool valid = readManifest(manifest, reason, sizeof(reason));
+    recordManifest(valid ? &manifest : nullptr);
+    portENTER_CRITICAL(&_lock);
+    _checkingAvailability = false;
+    portEXIT_CRITICAL(&_lock);
+}
 size_t FirmwareUpdate::capacity() const {
     const auto* target = esp_ota_get_next_update_partition(nullptr);
     const auto* running = esp_ota_get_running_partition();
@@ -55,7 +100,7 @@ void FirmwareUpdate::setState(State state, const char* message) {
 }
 bool FirmwareUpdate::claim(State state) {
     portENTER_CRITICAL(&_lock);
-    const bool accepted = !active(_status.state);
+    const bool accepted = !active(_status.state) && !_checkingAvailability;
     if (accepted) { _status = Status{}; _status.state = state; }
     portEXIT_CRITICAL(&_lock);
     if (!accepted) return false;
@@ -159,44 +204,48 @@ bool FirmwareUpdate::startGithub() {
     }
     return true;
 }
-void FirmwareUpdate::downloadGithub() {
-    if (!capacity()) { abort("Для OTA нужна первая установка через USB с новой разметкой."); return; }
-    if (WiFi.status() != WL_CONNECTED) { abort("Подключите дисплей к домашнему Wi-Fi и повторите обновление."); return; }
+bool FirmwareUpdate::readManifest(Manifest& manifest, char* reason, size_t reasonSize) {
+    const auto fail = [reason, reasonSize](const char* text) {
+        strlcpy(reason, text, reasonSize); return false;
+    };
+    if (!capacity()) return fail("Для OTA нужна первая установка через USB с новой разметкой.");
+    if (WiFi.status() != WL_CONNECTED) return fail("Подключите дисплей к домашнему Wi-Fi и повторите обновление.");
     if (time(nullptr) <= app_constants::valid_epoch_seconds) {
-        abort("Дождитесь синхронизации часов с интернетом и повторите."); return;
+        return fail("Дождитесь синхронизации часов с интернетом и повторите.");
     }
     WiFiClientSecure connection;
     connection.setCACert(ota_github_ca);
     connection.setHandshakeTimeout(15);
     HTTPClient http;
     configure(http);
-    if (!http.begin(connection, String(base_url) + "ota/" + board() + ".json")) {
-        abort("Не удалось открыть сервер обновлений."); return;
+    // A changing query avoids a stale CDN copy after a new release is published.
+    const String feed = String(base_url) + "ota/" + board() + ".json?t=" + String(uint32_t(time(nullptr)));
+    if (!http.begin(connection, feed)) {
+        return fail("Не удалось открыть сервер обновлений.");
     }
+    http.addHeader("Cache-Control", "no-cache");
     const int response = http.GET();
     if (response != 200 || http.getSize() <= 0 || http.getSize() > 2048) {
-        http.end(); abort("Обновление недоступно. Проверьте интернет или загрузите файл."); return;
+        http.end(); return fail("Обновление недоступно. Проверьте интернет или загрузите файл.");
     }
     const int manifestSize = http.getSize();
     String body = http.getString();
     http.end();
     if (int(body.length()) != manifestSize) {
-        char reason[192];
-        snprintf(reason, sizeof(reason), "Описание получено не полностью: %u из %d байт. Повторите обновление.",
+        snprintf(reason, reasonSize, "Описание получено не полностью: %u из %d байт. Повторите обновление.",
                  unsigned(body.length()), manifestSize);
-        abort(reason); return;
+        return false;
     }
     // GSON requires the opening/closing braces at the exact buffer boundaries.
     // GitHub/JSON editors may add LF, CRLF, surrounding whitespace or a UTF-8 BOM.
     const auto document = ota_manifest::document(body.c_str(), body.length());
-    if (!document) { abort("Сервер вернул некорректное описание обновления."); return; }
+    if (!document) return fail("Сервер вернул некорректное описание обновления.");
     gson::Parser parser;
-    if (!parser.reserve(24)) { abort("Недостаточно памяти для описания обновления. Повторите попытку."); return; }
+    if (!parser.reserve(24)) return fail("Недостаточно памяти для описания обновления. Повторите попытку.");
     if (!parser.parse(document.data, uint16_t(document.size)) || parser.hasError()) {
-        char reason[192];
-        snprintf(reason, sizeof(reason), "Ошибка JSON описания обновления: код %u, позиция %u.",
+        snprintf(reason, reasonSize, "Ошибка JSON описания обновления: код %u, позиция %u.",
                  unsigned(parser.getError()), unsigned(parser.errorIndex()));
-        abort(reason); return;
+        return false;
     }
     const String targetVersion = parser["version"].toString();
     const String targetBoard = parser["board"].toString();
@@ -208,22 +257,37 @@ void FirmwareUpdate::downloadGithub() {
     if (!parser["schema"].is(gson::Type::Int) || parser["schema"].toInt() != 1
         || !parser["size"].is(gson::Type::Int) || parser["size"].toString().length() > 8
         || targetBoard != board()
-        || targetVersion.length() >= sizeof(_expectedVersion)
+        || targetVersion.length() >= sizeof(manifest.version)
         || !ota_image::version(targetVersion.c_str(), versionParts)
         || !ota_image::sha256(hash.c_str()) || url != expectedUrl
         || size <= 0 || !ota_image::image_size(size, capacity())) {
-        abort("Описание обновления не подходит для этой платы."); return;
+        return fail("Описание обновления не подходит для этой платы.");
     }
-    if (!ota_image::newer(targetVersion.c_str(), version())) {
+    strlcpy(manifest.version, targetVersion.c_str(), sizeof(manifest.version));
+    strlcpy(manifest.sha256, hash.c_str(), sizeof(manifest.sha256));
+    manifest.size = size;
+    return true;
+}
+void FirmwareUpdate::downloadGithub() {
+    Manifest manifest;
+    char reason[192];
+    const bool valid = readManifest(manifest, reason, sizeof(reason));
+    recordManifest(valid ? &manifest : nullptr);
+    if (!valid) { abort(reason); return; }
+    if (!ota_image::newer(manifest.version, version())) {
         setState(State::Current, "Установлена последняя версия прошивки."); return;
     }
-    if (!initialize(size)) return;
-    strlcpy(_sha256, hash.c_str(), sizeof(_sha256));
-    strlcpy(_expectedVersion, targetVersion.c_str(), sizeof(_expectedVersion));
-    body = String();
+    if (!initialize(manifest.size)) return;
+    strlcpy(_sha256, manifest.sha256, sizeof(_sha256));
+    strlcpy(_expectedVersion, manifest.version, sizeof(_expectedVersion));
     setState(State::Downloading, "Загрузка прошивки из GitHub… Не отключайте питание.");
+    WiFiClientSecure connection;
+    connection.setCACert(ota_github_ca);
+    connection.setHandshakeTimeout(15);
+    HTTPClient http;
     configure(http);
-    if (!http.begin(connection, url) || http.GET() != 200 || http.getSize() != size) {
+    const String url = String(base_url) + "firmware/v" + manifest.version + "/" + board() + "-app.bin";
+    if (!http.begin(connection, url) || http.GET() != 200 || http.getSize() != int(manifest.size)) {
         http.end(); abort("Сервер не передал нужный файл прошивки."); return;
     }
     auto* stream = http.getStreamPtr();

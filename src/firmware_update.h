@@ -4,6 +4,7 @@
 #include <freertos/FreeRTOS.h>
 #include <mbedtls/sha256.h>
 #include "ota_image.h"
+#include "ota_check.h"
 
 class FirmwareUpdate {
 public:
@@ -23,12 +24,22 @@ public:
     bool finish();
     void abort(const char* reason);
     bool startGithub();
+    void tickAvailability(uint32_t now, bool networkIdle);
+    bool updateAvailable() const;
+    bool checkingAvailability() const;
     static const char* board();
     static const char* version();
 
 private:
     mutable portMUX_TYPE _lock = portMUX_INITIALIZER_UNLOCKED;
     Status _status;
+    ota_check::Monitor _monitor;
+    bool _checkingAvailability = false;
+    struct Manifest {
+        char version[16] = {};
+        char sha256[65] = {};
+        size_t size = 0;
+    };
     esp_ota_handle_t _handle = 0;
     const esp_partition_t* _target = nullptr;
     bool _writing = false;
@@ -44,4 +55,7 @@ private:
     bool initialize(size_t size);
     void setState(State state, const char* message);
     void downloadGithub();
+    bool readManifest(Manifest& manifest, char* reason, size_t reasonSize);
+    void checkAvailability();
+    void recordManifest(const Manifest* manifest);
 };
