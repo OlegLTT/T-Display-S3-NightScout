@@ -1,6 +1,6 @@
 {
   "name": "Nightscout Monitor - LilyGO T-Display S3",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "board": "tdisplay",
   "new_install_prompt_erase": false,
   "new_install_improv_wait_time": 0,
@@ -9,13 +9,13 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "../firmware/v1.1.4/tdisplay.bin",
+          "path": "../firmware/v1.1.5/tdisplay.bin",
           "offset": 0
         }
       ]
     }
   ],
-  "sha256": "e893ffa05b0a0e6cafce218080d6e4642a11f9b417e1b0ad5b93bcd0bcf74428",
-  "size": 1550752,
-  "source_commit": "2a6ce5df5fd2be88d3f16f32e1145a1033611eea"
+  "sha256": "12230b18336dd5e5ca511690c6407ee296ba2aab86afb383c9c3a84caa2b697f",
+  "size": 1552144,
+  "source_commit": "e3e9322e7d5187533f4d34b91e3a1415158c5573"
 }

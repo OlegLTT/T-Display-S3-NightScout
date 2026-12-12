@@ -1,6 +1,6 @@
 {
   "name": "Nightscout Monitor - M5Stack Core Basic",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "board": "m5stack",
   "new_install_prompt_erase": false,
   "new_install_improv_wait_time": 0,
@@ -9,13 +9,13 @@
       "chipFamily": "ESP32",
       "parts": [
         {
-          "path": "../firmware/v1.1.4/m5stack.bin",
+          "path": "../firmware/v1.1.5/m5stack.bin",
           "offset": 0
         }
       ]
     }
   ],
-  "sha256": "88c64c265662e442c8be4c4c88ade80c91348c5a47bcd87965e90e9f03a8f4aa",
-  "size": 1776544,
-  "source_commit": "2a6ce5df5fd2be88d3f16f32e1145a1033611eea"
+  "sha256": "ddac2151a4d4886115cfa02063dda37daeb3b0b1fc9f3646a45ac2a8e89a2e10",
+  "size": 1777936,
+  "source_commit": "e3e9322e7d5187533f4d34b91e3a1415158c5573"
 }
