@@ -224,6 +224,7 @@ static void onTouchAction(ui_navigation::Action action) {
 static void tickCoreButton() {
   using Event = gfx::Display::button_event;
   const auto event = gfx::Display::instance().take_button_event();
+  if (portal.updating()) return;
   if (portal.active()) {
     if (event != Event::none) g_rebootRequested = true;
     return;
@@ -257,6 +258,7 @@ static void tickM5StackButtons() {
     display.suppress_button_events_until_release();
     return;
   }
+  if (portal.updating()) return;
   if (portal.active()) {
     // Отпускание кнопки, открывшей настройки, не перезапускает устройство.
     if (pressed) g_rebootRequested = true;
@@ -306,6 +308,7 @@ static void tickButtons() {
     g_bothHoldLatched = false;
     return;
   }
+  if (portal.updating()) { btnUser.skipEvents(); btnBoot.skipEvents(); return; }
   // Реагируем на новое нажатие до обработки комбинаций; удержание входа не перезапускает устройство.
   if (portal.active()) {
     if (btnUser.press() || btnBoot.press()) g_rebootRequested = true;

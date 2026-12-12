@@ -8,6 +8,7 @@
 
 #include "settings.h"
 #include "logs.h"
+#include "firmware_update.h"
 
 class CaptivePortal {
 public:
@@ -16,7 +17,11 @@ public:
   bool active() const { return _active; }
 
   void tick();
-  void scheduleRestart() { _restartPending = true; _restartAt = millis(); }
+  void scheduleRestart() {
+    if (_ota.busy()) return;
+    _restartPending = true; _restartAt = millis(); _restartDelay = 150;
+  }
+  bool updating() const { return _ota.busy(); }
   const String& apSsid() const { return _apSsid; }
   const String& apPass() const { return _apPass; }
   IPAddress apIP() const { return _apIP; }
@@ -25,6 +30,12 @@ private:
   bool _active = false;
   bool _restartPending = false;
   uint32_t _restartAt = 0;
+  uint32_t _restartDelay = 150;
+  FirmwareUpdate _ota;
+  char _otaToken[33] = {};
+  bool _uploadOwned = false;
+  bool _uploadEnded = false;
+  bool _uploadRejected = false;
 
   WebServer _srv{80};
   DNSServer _dns;
@@ -46,5 +57,9 @@ private:
   void handleCfg();
   void handleSave();
   bool readConnectionForm(AppSettings& settings);
+  bool otaAuthorized();
+  String otaStatusJson() const;
+  void handleOtaUpload();
+  void finishOtaUpload();
 
 };
