@@ -18,19 +18,24 @@ public:
     }
     void complete(uint32_t now, const char* candidate, const char* current) {
         unsigned a[3], b[3];
-        const bool valid = ota_image::version(candidate, a) && ota_image::version(current, b);
+        const bool valid = ota_image::version(candidate, a) && std::strlen(candidate) < sizeof(_newVersion)
+            && ota_image::version(current, b);
         _attempted = true;
         _finishedAt = now;
         _interval = valid ? success_interval_ms : retry_interval_ms;
         // A failed request does not erase knowledge of a previously verified update.
-        if (valid) _available = ota_image::newer(candidate, current);
+        if (valid) {
+            if (ota_image::newer(candidate, current)) std::strcpy(_newVersion, candidate);
+            else _newVersion[0] = 0;
+        }
     }
-    bool available() const { return _available; }
+    bool available() const { return _newVersion[0] != 0; }
+    const char* newVersion() const { return _newVersion; }
 
 private:
     bool _online = false;
     bool _attempted = false;
-    bool _available = false;
+    char _newVersion[16] = {};
     uint32_t _onlineAt = 0;
     uint32_t _finishedAt = 0;
     uint32_t _interval = retry_interval_ms;

@@ -21,11 +21,12 @@ let otaResult = { state:'current',message:'Latest version',progress:0 };
 let otaStartError = '';
 let uploadMode = 'success';
 const uploads = [];
+const timeouts = [];
 const context = vm.createContext({
   ...Object.fromEntries(nodes), URLSearchParams, console,
   document: { getElementById: id => node(id) || null },
   window: { addEventListener() {}, close() {} },
-  setTimeout() {},
+  setTimeout(handler,delay) { timeouts.push({handler,delay}); },
   setInterval() { throw new Error('The settings page must not poll server thresholds'); },
   FormData: class { append(...entry) { this.entry = entry; } },
   XMLHttpRequest: class {
@@ -130,6 +131,25 @@ const click = async id => {
   await run('loadCfg()');
   assert.equal(node('otaCard').style.display,'');
   assert.equal(node('otaUploadBtn').disabled,true);
+  assert.equal(node('otaNewVersion').hidden,true);
+  cfg={...cfg,ota:{...ota,newVersion:'1.2.0'}};
+  await run('loadCfg()');
+  assert.match(node('otaVersion').textContent,/1\.1\.0/);
+  assert.equal(node('otaNewVersion').textContent,'Доступна новая версия: 1.2.0');
+  assert.equal(node('otaNewVersion').hidden,false);
+  run("showOta({state:'error',message:'Network error'})");
+  assert.equal(node('otaNewVersion').hidden,false,'Keep verified version through temporary errors');
+  run("showOta({state:'checking',version:'1.1.0',newVersion:'1.2.1'})");
+  assert.match(node('otaNewVersion').textContent,/1\.2\.1/);
+  run("showOta({state:'current',version:'1.1.0',newVersion:''})");
+  assert.equal(node('otaNewVersion').hidden,true);
+  assert.equal(node('otaNewVersion').textContent,'');
+  const pendingChecks = timeouts.length;
+  cfg={...cfg,ota:{...ota,checkingVersion:true}};
+  await run('loadCfg()');
+  assert.equal(timeouts.length,pendingChecks+1,'Finish in-flight background check on the open form');
+  assert.equal(timeouts.at(-1).delay,750);
+  cfg={...cfg,ota}; await run('loadCfg()');
   node('otaFile').files=[{name:'firmware.bin',size:1024}];
   for(const handler of node('otaFile').listeners.change) handler();
   assert.equal(node('otaUploadBtn').disabled,false);

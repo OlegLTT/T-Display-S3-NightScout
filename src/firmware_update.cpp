@@ -34,7 +34,9 @@ const char* FirmwareUpdate::board() { return ns_ota_descriptor.board; }
 const char* FirmwareUpdate::version() { return ns_ota_descriptor.version; }
 FirmwareUpdate::Status FirmwareUpdate::status() const {
     portENTER_CRITICAL(&_lock);
-    const Status value = _status;
+    Status value = _status;
+    strlcpy(value.newVersion, _monitor.newVersion(), sizeof(value.newVersion));
+    value.checkingVersion = _checkingAvailability;
     portEXIT_CRITICAL(&_lock);
     return value;
 }

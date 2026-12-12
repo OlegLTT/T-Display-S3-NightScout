@@ -269,6 +269,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
   <div class="card" id="otaCard" style="display:none">
     <div style="font-size:16px; font-weight:650;">Обновление прошивки</div>
     <p class="muted" id="otaVersion"></p>
+    <p id="otaNewVersion" style="font-weight:650" hidden></p>
     <p class="muted">Сохранённые настройки остаются на устройстве. Изменения формы применяются кнопкой «Сохранить и выйти».</p>
     <label for="otaFile">Файл firmware.bin для вашей платы</label>
     <input id="otaFile" type="file" accept=".bin,application/octet-stream">
@@ -331,6 +332,11 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
     document.getElementById('otaGithubBtn').disabled = busy || !otaInfo?.available;
   }
   function showOta(status){
+    if (status.version) {
+      const newVersion = document.getElementById('otaNewVersion');
+      newVersion.textContent = status.newVersion ? 'Доступна новая версия: ' + status.newVersion : '';
+      newVersion.hidden = !status.newVersion;
+    }
     otaMessage.textContent = status.message || '';
     otaMessage.className = 'msg ' + (status.state === 'error' ? 'err' : 'ok');
     otaProgress.hidden = status.state === 'idle';
@@ -351,7 +357,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
     try {
       const state = await otaResponse(await fetch('/ota/status', {cache:'no-store',headers:{'X-OTA-Token':otaToken}}));
       showOta(state);
-      if (['uploading','checking','downloading'].includes(state.state)) setTimeout(monitorOta, 750);
+      if (state.checkingVersion || ['uploading','checking','downloading'].includes(state.state)) setTimeout(monitorOta, 750);
     } catch (error) { otaError(error); }
   }
   otaFile.addEventListener('change', ()=>lockOta(otaBusy));
@@ -607,7 +613,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
         ? 'Для GitHub дисплею нужен интернет через домашний Wi-Fi. Файл можно загрузить без интернета.'
         : 'Для включения OTA один раз установите полный образ новой прошивки через USB.';
       showOta(otaInfo);
-      if (['uploading','checking','downloading'].includes(otaInfo.state)) setTimeout(monitorOta, 750);
+      if (otaInfo.checkingVersion || ['uploading','checking','downloading'].includes(otaInfo.state)) setTimeout(monitorOta, 750);
     }
 
     hostInp.value = sanitizeHost(j.host || "");
@@ -1143,6 +1149,8 @@ String CaptivePortal::otaStatusJson() const {
   const size_t capacity = _ota.capacity();
   String result = "{\"state\":\"" + String(names[unsigned(status.state)]) + "\"";
   result += ",\"version\":\"" + String(FirmwareUpdate::version()) + "\"";
+  result += ",\"newVersion\":\"" + String(status.newVersion) + "\"";
+  result += ",\"checkingVersion\":" + String(status.checkingVersion ? "true" : "false");
   result += ",\"board\":\"" + String(BOARD_NAME) + "\"";
   result += ",\"available\":" + String(capacity ? "true" : "false");
   result += ",\"internet\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false");

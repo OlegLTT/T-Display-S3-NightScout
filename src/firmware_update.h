@@ -14,6 +14,8 @@ public:
         size_t received = 0;
         size_t total = 0;
         char message[192] = {};
+        char newVersion[16] = {};
+        bool checkingVersion = false;
     };
     Status status() const;
     bool busy() const;
