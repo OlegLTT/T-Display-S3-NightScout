@@ -1,6 +1,7 @@
 #include "ui_settings.h"
 #include "captive_portal.h"
 #include "board_config.h"
+#include "logs.h"
 #include <cstdio>
 
 void ui_settings_update_from_portal(const CaptivePortal& portal) {
@@ -32,11 +33,11 @@ void ui_settings_update_from_portal(const CaptivePortal& portal) {
     }
     else if (status.state == State::Current && !status.newVersion[0]) hint = "Установлена последняя версия";
     else if (status.state == State::Error) {
-        std::snprintf(progress, sizeof(progress), "Ошибка. %s", hint);
-        hint = progress;
+        hint = status.message[0] ? status.message : "Ошибка обновления";
     }
     char text[256];
     std::snprintf(text, sizeof(text), "Прошивка %s%s%s\n%s", FirmwareUpdate::version(),
                   status.newVersion[0] ? " / новая " : "", status.newVersion, hint);
+    logs::trimUtf8Tail(text);
     ui_settings_set_firmware_info(text, portal.updating() || status.checkingVersion);
 }

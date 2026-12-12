@@ -1,5 +1,6 @@
 #include "nightscout_session.h"
 #include "nightscout_http.h"
+#include "network_gate.h"
 #include <HTTPClient.h>
 #include <cmath>
 #include <ctime>
@@ -187,6 +188,7 @@ bool NightscoutSession::status() {
 void NightscoutSession::run(void* self) { static_cast<NightscoutSession*>(self)->work(); }
 void NightscoutSession::work() {
     NightscoutData data;
+    bool networkHeld = false;
     for (;;) {
         xSemaphoreTake(_mutex,portMAX_DELAY);
         const bool configure=_configure, update=_update;
@@ -201,17 +203,25 @@ void NightscoutSession::work() {
         if (configure) { _client.begin(_config); _lastStatus=0; _statusAttempted=false; }
         if (update) _client.requestUpdate(updateFromLan);
         if (!_config.baseUrl.isEmpty() && WiFi.status()==WL_CONNECTED) {
-            // При запуске сначала запрашиваем серверные пороги, затем измерения.
-            // После ошибки повторяем через 30 секунд только до первой успешной загрузки.
-            if (!_client.isBusy()) {
-                const uint32_t now=millis();
-                if (ns_http::startup_status_due(thresholds().loaded,_statusAttempted,now,_lastStatus)) {
-                    status(); _lastStatus=millis(); _statusAttempted=true;
+            if (!networkHeld) networkHeld = network_access::tryAcquire(network_access::Owner::Nightscout);
+            if (networkHeld) {
+                // Lease covers both status() and all asynchronous client phases.
+                // При запуске сначала запрашиваем серверные пороги, затем измерения.
+                // После ошибки повторяем через 30 секунд только до первой успешной загрузки.
+                if (!_client.isBusy()) {
+                    const uint32_t now=millis();
+                    if (ns_http::startup_status_due(thresholds().loaded,_statusAttempted,now,_lastStatus)) {
+                        status(); _lastStatus=millis(); _statusAttempted=true;
+                    }
+                }
+                if (_client.tick(data)) xQueueOverwrite(_results,&data);
+                if (!_client.isBusy()) {
+                    network_access::release(network_access::Owner::Nightscout); networkHeld = false;
                 }
             }
-            if (_client.tick(data)) xQueueOverwrite(_results,&data);
-        } else if (WiFi.status()!=WL_CONNECTED) {
-            _client.tick(data); // Дать существующему клиенту отменить незавершённый запрос.
+        } else {
+            if (WiFi.status()!=WL_CONNECTED) _client.tick(data);
+            if (networkHeld) { network_access::release(network_access::Owner::Nightscout); networkHeld = false; }
             // Успешно полученный при запуске снимок сохраняется и при потере Wi-Fi.
         }
         xSemaphoreTake(_mutex,portMAX_DELAY);

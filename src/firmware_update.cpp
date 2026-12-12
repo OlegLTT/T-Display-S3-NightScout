@@ -3,11 +3,14 @@
 #include "ota_board.h"
 #include "ota_ca.h"
 #include "ota_manifest.h"
+#include "network_gate.h"
+#include "logs.h"
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <WiFi.h>
 #include <GSON.h>
 #include <ctime>
+#include <cstdio>
 #include <algorithm>
 
 extern const ota_image::Descriptor ns_ota_descriptor;
@@ -84,9 +87,10 @@ void FirmwareUpdate::recordManifest(const Manifest* manifest) {
     portEXIT_CRITICAL(&_lock);
 }
 void FirmwareUpdate::checkAvailability() {
+    network_access::FirmwareLease lease;
     Manifest manifest;
     char reason[192];
-    const bool valid = readManifest(manifest, reason, sizeof(reason));
+    const bool valid = lease && readManifest(manifest, reason, sizeof(reason));
     recordManifest(valid ? &manifest : nullptr);
     portENTER_CRITICAL(&_lock);
     _checkingAvailability = false;
@@ -232,9 +236,16 @@ bool FirmwareUpdate::readManifest(Manifest& manifest, char* reason, size_t reaso
         return fail("Не удалось открыть сервер обновлений.");
     }
     http.addHeader("Cache-Control", "no-cache");
+    const uint32_t heapBefore = ESP.getFreeHeap(), largestBefore = ESP.getMaxAllocHeap();
     const int response = http.GET();
     if (response != 200 || http.getSize() <= 0 || http.getSize() > 2048) {
-        http.end(); return fail("Обновление недоступно. Проверьте интернет или загрузите файл.");
+        char tlsText[80] = {};
+        const int tls = connection.lastError(tlsText, sizeof(tlsText));
+        logs::logEf("[OTA] Manifest HTTP=%d TLS=%d size=%d heap=%lu largest=%lu: %s", response, tls,
+                    http.getSize(), (unsigned long)heapBefore, (unsigned long)largestBefore, tlsText);
+        if (response != 200) std::snprintf(reason, reasonSize, "HTTP %d / TLS %d: нет ответа GitHub.", response, tls);
+        else std::snprintf(reason, reasonSize, "HTTP 200: размер описания %d Б.", http.getSize());
+        http.end(); return false;
     }
     const int manifestSize = http.getSize();
     String body = http.getString();
@@ -277,6 +288,8 @@ bool FirmwareUpdate::readManifest(Manifest& manifest, char* reason, size_t reaso
     return true;
 }
 void FirmwareUpdate::downloadGithub() {
+    network_access::FirmwareLease lease;
+    if (!lease) { abort("Сеть занята. Повторите обновление."); return; }
     Manifest manifest;
     char reason[192];
     const bool valid = readManifest(manifest, reason, sizeof(reason));
@@ -295,8 +308,16 @@ void FirmwareUpdate::downloadGithub() {
     HTTPClient http;
     configure(http);
     const String url = String(base_url) + "firmware/v" + manifest.version + "/" + board() + "-app.bin";
-    if (!http.begin(connection, url) || http.GET() != 200 || http.getSize() != int(manifest.size)) {
-        http.end(); abort("Сервер не передал нужный файл прошивки."); return;
+    if (!http.begin(connection, url)) { abort("Не удалось открыть файл прошивки."); return; }
+    const int response = http.GET();
+    if (response != 200 || http.getSize() != int(manifest.size)) {
+        char tlsText[80] = {};
+        const int tls = connection.lastError(tlsText, sizeof(tlsText));
+        logs::logEf("[OTA] Firmware HTTP=%d TLS=%d size=%d expected=%lu: %s", response, tls,
+                    http.getSize(), (unsigned long)manifest.size, tlsText);
+        if (response != 200) std::snprintf(reason, sizeof(reason), "Файл: HTTP %d / TLS %d.", response, tls);
+        else std::snprintf(reason, sizeof(reason), "Размер файла %d, ожидалось %lu Б.", http.getSize(), (unsigned long)manifest.size);
+        http.end(); abort(reason); return;
     }
     auto* stream = http.getStreamPtr();
     uint8_t buffer[2048];
