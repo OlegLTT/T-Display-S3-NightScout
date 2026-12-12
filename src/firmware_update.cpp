@@ -12,6 +12,7 @@
 #include <ctime>
 #include <cstdio>
 #include <algorithm>
+#include <mbedtls/ssl.h>
 
 extern const ota_image::Descriptor ns_ota_descriptor;
 namespace {
@@ -30,6 +31,10 @@ void configure(HTTPClient& http) {
     http.setConnectTimeout(idle_timeout_ms);
     http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     http.setUserAgent("NightscoutMonitor-OTA");
+}
+void transportFailure(char* reason, size_t size, int http, int tls, const char* fallback) {
+    std::snprintf(reason, size, "HTTP %d / TLS %d: %s.", http, tls,
+                  tls == MBEDTLS_ERR_SSL_ALLOC_FAILED ? "недостаточно памяти для HTTPS" : fallback);
 }
 }
 
@@ -243,7 +248,7 @@ bool FirmwareUpdate::readManifest(Manifest& manifest, char* reason, size_t reaso
         const int tls = connection.lastError(tlsText, sizeof(tlsText));
         logs::logEf("[OTA] Manifest HTTP=%d TLS=%d size=%d heap=%lu largest=%lu: %s", response, tls,
                     http.getSize(), (unsigned long)heapBefore, (unsigned long)largestBefore, tlsText);
-        if (response != 200) std::snprintf(reason, reasonSize, "HTTP %d / TLS %d: нет ответа GitHub.", response, tls);
+        if (response != 200) transportFailure(reason, reasonSize, response, tls, "нет ответа GitHub");
         else std::snprintf(reason, reasonSize, "HTTP 200: размер описания %d Б.", http.getSize());
         http.end(); return false;
     }
@@ -315,7 +320,7 @@ void FirmwareUpdate::downloadGithub() {
         const int tls = connection.lastError(tlsText, sizeof(tlsText));
         logs::logEf("[OTA] Firmware HTTP=%d TLS=%d size=%d expected=%lu: %s", response, tls,
                     http.getSize(), (unsigned long)manifest.size, tlsText);
-        if (response != 200) std::snprintf(reason, sizeof(reason), "Файл: HTTP %d / TLS %d.", response, tls);
+        if (response != 200) transportFailure(reason, sizeof(reason), response, tls, "не удалось получить файл прошивки");
         else std::snprintf(reason, sizeof(reason), "Размер файла %d, ожидалось %lu Б.", http.getSize(), (unsigned long)manifest.size);
         http.end(); abort(reason); return;
     }

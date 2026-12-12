@@ -2,6 +2,7 @@
 #include "LVGL_Display.h"
 #include "gfx/Display.h"
 #include "ui_navigation.h"
+#include "display_buffers.h"
 #include <Arduino.h>
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
@@ -26,9 +27,9 @@ void LVGL_Display::init() {
 
 void LVGL_Display::init_lvgl() {
     lv_init();
-#if defined(BOARD_TDISPLAY_S3) && LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
-    // Сжатие «10.0» и более широких значений создаёт слой ARGB8888 > 64 КБ.
-    // Отдельный пул PSRAM сохраняет крупный шрифт и память DMA для передачи на LCD.
+#if (defined(BOARD_TDISPLAY_S3) || defined(BOARD_M5CORE_S3)) && LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
+    // Отдельный пул PSRAM вмещает крупные графические слои при всех открытых экранах
+    // и сохраняет внутреннюю память DMA для передачи на LCD.
     constexpr size_t pool_bytes = LV_MEM_POOL_EXPAND_SIZE;
     static_assert(pool_bytes >= 256 * 1024, "LVGL must allow the large display layers");
     void* pool = heap_caps_malloc(pool_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -49,11 +50,12 @@ void LVGL_Display::init_lvgl() {
 void LVGL_Display::init_buffers() {
     auto& hw = Display::instance();
 
-    constexpr int LINES = 16;
-    const uint32_t bytes = hw.width() * LINES * (LV_COLOR_DEPTH / 8);
+    const uint32_t bytes = hw.width() * display_buffers::lines * (LV_COLOR_DEPTH / 8);
 
     m_buf1 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    m_buf2 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (display_buffers::double_buffered) {
+        m_buf2 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    }
 
     lv_display_set_buffers(m_disp, m_buf1, m_buf2, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
 }

@@ -69,10 +69,15 @@
 
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
     /** Size of memory available for `lv_malloc()` in bytes (>= 2kB) */
-    #define LV_MEM_SIZE (64 * 1024U)          /**< [bytes] */
+    #if defined(BOARD_M5STACK)
+        /* Leave internal RAM for the two 16 KiB TLS record buffers. */
+        #define LV_MEM_SIZE (56 * 1024U)
+    #else
+        #define LV_MEM_SIZE (64 * 1024U)
+    #endif
 
     /** TLSF must accept the extra PSRAM pool registered by LVGL_Display. */
-    #if defined(BOARD_TDISPLAY_S3)
+    #if defined(BOARD_TDISPLAY_S3) || defined(BOARD_M5CORE_S3)
         #define LV_MEM_POOL_EXPAND_SIZE (256 * 1024U)
     #else
         #define LV_MEM_POOL_EXPAND_SIZE 0
@@ -83,8 +88,7 @@
     /* Instead of an address give a memory allocator that will be called to get a memory pool for LVGL. E.g. my_malloc */
     #if LV_MEM_ADR == 0
       #if defined(BOARD_M5STACK)
-        /* Classic ESP32 has a smaller static DRAM region. Keep the full 64 KiB
-         * pool in internal heap RAM, allocated by lv_init before M5/Wi-Fi. */
+        /* Allocate before M5/Wi-Fi to avoid fragmenting the remaining TLS heap. */
         #define LV_MEM_POOL_INCLUDE <stdlib.h>
         #define LV_MEM_POOL_ALLOC malloc
       #else
@@ -154,7 +158,11 @@
  * and can't be drawn in chunks. */
 
 /** The target buffer size for simple layer chunks. */
-#define LV_DRAW_LAYER_SIMPLE_BUF_SIZE    (24 * 1024)    /**< [bytes]*/
+#if defined(BOARD_M5STACK)
+    #define LV_DRAW_LAYER_SIMPLE_BUF_SIZE (8 * 1024)
+#else
+    #define LV_DRAW_LAYER_SIMPLE_BUF_SIZE (24 * 1024)
+#endif
 
 /* Limit the max allocated memory for simple and transformed layers.
  * It should be at least `LV_DRAW_LAYER_SIMPLE_BUF_SIZE` sized but if transformed layers are also used

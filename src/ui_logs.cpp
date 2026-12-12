@@ -347,6 +347,10 @@ lv_obj_t* ui_logs_create() {
     lv_obj_set_style_bg_opa(g_root, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(g_root, 0, 0);
     lv_obj_set_style_pad_all(g_root, 0, 0);
+#if defined(BOARD_M5STACK)
+    // The full-screen text area needs rectangular clipping, without an ARGB mask layer.
+    lv_obj_set_style_radius(g_root, 0, 0);
+#endif
     lv_obj_clear_flag(g_root, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_set_style_clip_corner(g_root, true, 0);

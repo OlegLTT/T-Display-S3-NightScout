@@ -6,13 +6,18 @@ namespace ui_firmware_notice {
 inline lv_obj_t* create(lv_obj_t* screen, bool clock = false) {
     auto* label = lv_label_create(screen);
     lv_label_set_text(label, "обновите прошивку");
-    lv_obj_set_style_text_font(label, &comfortaa_bold_18, 0);
     lv_obj_set_style_text_color(label, lv_color_white(), 0);
+#if defined(BOARD_M5STACK)
+    // Native 12 px text avoids a full ARGB transform layer on the small internal heap.
+    lv_obj_set_style_text_font(label, &corporate_s_w10_12, 0);
+#else
+    lv_obj_set_style_text_font(label, &comfortaa_bold_18, 0);
     // Reuse the Cyrillic font at 12 px and keep its right edge aligned to the age.
     lv_obj_set_style_transform_pivot_x(label, lv_pct(100), 0);
     lv_obj_set_style_transform_pivot_y(label, 0, 0);
     lv_obj_set_style_transform_scale_x(label, 171, 0);
     lv_obj_set_style_transform_scale_y(label, 171, 0);
+#endif
 #if defined(BOARD_USES_M5UNIFIED)
     constexpr int y = 24; // 320 x 240; the 44 px sound strip stays at the bottom.
 #else

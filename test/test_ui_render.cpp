@@ -6,6 +6,9 @@
 #include "ui_settings.h"
 #include "ui_layout.h"
 #include "ui_ns_view.h"
+#include "ui_logs.h"
+#include "ui_overlay.h"
+#include "gfx/display_buffers.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,9 +26,10 @@ constexpr int screen_height =
 #else
     170;
 #endif
-uint16_t draw_buffers[2][320 * 16];
+uint16_t draw_buffers[gfx::display_buffers::count][320 * gfx::display_buffers::lines];
 uint16_t framebuffer[320 * screen_height];
 unsigned flushes;
+unsigned render_errors;
 
 void flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
     const int width = area->x2 - area->x1 + 1;
@@ -72,8 +76,7 @@ lv_obj_t* find_label(lv_obj_t* root, const char* text) {
 uint32_t rgb(lv_color_t color) { return lv_color_to_u32(color) & 0xFFFFFF; }
 unsigned settings_updates;
 void settings_update_callback() { ++settings_updates; }
-bool check_settings_footer(const char* output) {
-    auto* screen = ui_settings_create();
+bool check_settings_footer(lv_obj_t* screen, const char* output) {
     ui_settings_set_update_callback(settings_update_callback);
     ui_settings_update_connection("NS-Monitior-Setup", "12345678", "http://192.168.4.1/");
 #if defined(BOARD_M5CORE_S3)
@@ -372,10 +375,21 @@ bool getLocalTime(tm* info, uint32_t) {
     *info = *std::localtime(&epoch);
     return true;
 }
+uint32_t millis() { return ticks; }
 
 int main(int argc, char** argv) {
     std::setbuf(stdout, nullptr);
     lv_init();
+    lv_log_register_print_cb([](lv_log_level_t level, const char* text) {
+        std::fputs(text, stdout);
+        if (level >= LV_LOG_LEVEL_ERROR || std::strstr(text, "No memory")
+            || std::strstr(text, "Allocating layer buffer failed")) {
+            ++render_errors;
+            lv_mem_monitor_t memory; lv_mem_monitor(&memory);
+            std::printf("Render failure: free=%lu largest=%lu\n", (unsigned long)memory.free_size,
+                        (unsigned long)memory.free_biggest_size);
+        }
+    });
 #if LV_MEM_POOL_EXPAND_SIZE > 0
     if (!lv_mem_add_pool(extra_pool, sizeof(extra_pool))) return 2;
     // A wider glucose label needs a contiguous ARGB buffer larger than 64 KiB.
@@ -388,10 +402,58 @@ int main(int argc, char** argv) {
     lv_tick_set_cb([]() -> uint32_t { return ticks; });
     auto* display = lv_display_create(320, screen_height);
     lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(display, draw_buffers[0], draw_buffers[1], sizeof(draw_buffers[0]), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_buffers(display, draw_buffers[0],
+                           gfx::display_buffers::double_buffered ? draw_buffers[1] : nullptr,
+                           sizeof(draw_buffers[0]), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, flush);
+    auto* logs_screen = ui_logs_create();
+    static LogBuffer log_buffer;
+    ui_logs_set_buffer(&log_buffer);
     auto* main_screen = ui_main_create();
     auto* clock_screen = ui_clock_create();
+    auto* settings_screen = ui_settings_create();
+    ui_settings_update_connection("NS-Monitior-Setup", "12345678", "http://192.168.4.1/");
+    BrightnessOverlay brightness;
+    brightness.init(lv_layer_top());
+    lv_mem_monitor_t initial_memory;
+    lv_mem_monitor(&initial_memory);
+    std::printf("Before rendering: pool=%lu free=%lu largest=%lu\n", (unsigned long)LV_MEM_SIZE,
+                (unsigned long)initial_memory.free_size, (unsigned long)initial_memory.free_biggest_size);
+    // Keep every production screen alive, including the full log history and QR codes.
+    for (unsigned i = 0; i < 120; ++i) {
+        char line[150];
+        std::snprintf(line, sizeof(line), "Log %u: short message", i);
+        log_buffer.addWithTs(i % 3 ? LogLevel::Info : LogLevel::Error, i, false, line);
+    }
+    lv_screen_load(logs_screen); ui_logs_refresh(); advance(500);
+    bool covers_bottom = false;
+    auto* log_root = lv_obj_get_child(logs_screen, 0);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(log_root); ++i) {
+        auto* label = lv_obj_get_child(log_root, i);
+        if (!lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) {
+            lv_area_t area; lv_obj_get_coords(label, &area);
+            if (area.y2 >= screen_height - 14) covers_bottom = true;
+        }
+    }
+    if (!covers_bottom) return 16; // Too few labels would leave the bottom of the log blank.
+    for (int i = 0; i < 12; ++i) { ui_logs_scroll_page(-1); advance(140); }
+    for (int i = 0; i < 12; ++i) { ui_logs_scroll_page(1); advance(140); }
+    for (unsigned i = 120; i < 240; ++i) {
+        char line[150];
+        std::snprintf(line, sizeof(line), "Log %u: A long diagnostic message with wrapped lines, HTTP -1 / TLS -32512 and details for scrolling.", i);
+        log_buffer.addWithTs(LogLevel::Error, i, false, line);
+    }
+    ui_logs_refresh(); advance(500);
+    if (log_buffer.count() != app_constants::log_capacity || lv_mem_test() != LV_RESULT_OK) return 15;
+    if (argc > 1) {
+        char path[256]; std::snprintf(path, sizeof(path), "%s/logs-memory.ppm", argv[1]); screenshot(path);
+    }
+    lv_mem_monitor_t startup_memory;
+    lv_mem_monitor(&startup_memory);
+    std::printf("All screens retained: pool=%lu free=%lu largest=%lu draw=%lu bytes\n",
+                (unsigned long)LV_MEM_SIZE, (unsigned long)startup_memory.free_size,
+                (unsigned long)startup_memory.free_biggest_size, (unsigned long)sizeof(draw_buffers));
+    brightness.show(100, 2000);
     ui_navigation::init(nullptr);
     ui_navigation::update(false, false);
 #if defined(BOARD_USES_M5UNIFIED)
@@ -474,7 +536,8 @@ int main(int argc, char** argv) {
         std::printf("screen=%d free=%lu largest=%lu flushes=%u\n", screen,
             (unsigned long)memory.free_size, (unsigned long)memory.free_biggest_size, flushes);
     }
-    if (!check_settings_footer(argc > 1 ? argv[1] : nullptr)) return 14;
+    if (!check_settings_footer(settings_screen, argc > 1 ? argv[1] : nullptr)) return 14;
+    if (render_errors) return 17;
     std::puts("PASS: production UI rendered all glucose values and Nightscout trends");
 }
 #endif

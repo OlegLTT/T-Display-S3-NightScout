@@ -119,7 +119,12 @@ constexpr uint32_t log_scroll_ms = 90; // Минимальная пауза пр
 // более длинный текст обрезается. UTF-8 буквы могут занимать несколько байтов.
 constexpr size_t log_capacity = 100;
 constexpr size_t log_message_bytes = 150;
-constexpr int log_visible_rows = 60; // Число создаваемых строк LVGL, не ёмкость истории.
+#if defined(BOARD_M5STACK)
+// На экране высотой 240 px помещается не больше 20 строк, плюс края прокрутки.
+constexpr int log_visible_rows = 22;
+#else
+constexpr int log_visible_rows = 60;
+#endif
 constexpr uint32_t log_refresh_ms = 120; // Частота обновления окна журнала.
 constexpr uint32_t serial_baud = 115200; // Должно совпадать с monitor_speed в platformio.ini.
 
