@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "version": "1.1.0",
+  "board": "cores3",
+  "size": 1635040,
+  "sha256": "61ec6a4858e9689d8794e72de8a78f12b3ee3c5ac783b76f0efd569acaf34986",
+  "url": "https://olegltt.github.io/T-Display-S3-NightScout/firmware/v1.1.0/cores3-app.bin"
+}
