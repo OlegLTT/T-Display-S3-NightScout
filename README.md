@@ -673,6 +673,14 @@ g++ -std=c++14 -Wall -Wextra -Werror -Isrc test/test_ota_image.cpp -o .pio/ota-i
 .\.pio\ota-image-test.exe
 ```
 
+Обработка описания обновления проверяется отдельно на JSON с переносами строк,
+CRLF, окружающими пробелами и UTF-8 BOM, а также на опубликованных манифестах:
+
+```powershell
+g++ -std=c++14 -Wall -Wextra -Werror -Isrc test/test_ota_manifest.cpp -o .pio/ota-manifest-test.exe
+.\.pio\ota-manifest-test.exe docs/ota/tdisplay.json docs/ota/cores3.json docs/ota/m5stack.json
+```
+
 Для подготовки OTA-файлов из сборок всех трёх плат после фиксации исходников:
 
 ```powershell

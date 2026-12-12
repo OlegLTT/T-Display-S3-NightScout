@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version', default='1.1.0')
+    firmware_version = re.search(r'NS_FIRMWARE_VERSION "([^"]+)"',
+                                 (ROOT / 'src/firmware_version.h').read_text(encoding='utf-8')).group(1)
+    parser.add_argument('--version', default=firmware_version)
     args = parser.parse_args()
     if not re.fullmatch(r'\d+\.\d+\.\d+', args.version):
         parser.error('Version must have the form X.Y.Z.')

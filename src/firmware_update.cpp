@@ -2,6 +2,7 @@
 #include "app_constants.h"
 #include "ota_board.h"
 #include "ota_ca.h"
+#include "ota_manifest.h"
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <WiFi.h>
@@ -176,13 +177,26 @@ void FirmwareUpdate::downloadGithub() {
     if (response != 200 || http.getSize() <= 0 || http.getSize() > 2048) {
         http.end(); abort("Обновление недоступно. Проверьте интернет или загрузите файл."); return;
     }
-    String body = http.getString();
     const int manifestSize = http.getSize();
+    String body = http.getString();
     http.end();
+    if (int(body.length()) != manifestSize) {
+        char reason[192];
+        snprintf(reason, sizeof(reason), "Описание получено не полностью: %u из %d байт. Повторите обновление.",
+                 unsigned(body.length()), manifestSize);
+        abort(reason); return;
+    }
+    // GSON requires the opening/closing braces at the exact buffer boundaries.
+    // GitHub/JSON editors may add LF, CRLF, surrounding whitespace or a UTF-8 BOM.
+    const auto document = ota_manifest::document(body.c_str(), body.length());
+    if (!document) { abort("Сервер вернул некорректное описание обновления."); return; }
     gson::Parser parser;
-    parser.reserve(24);
-    if (int(body.length()) != manifestSize || !parser.parse(body) || parser.hasError()) {
-        abort("Не удалось прочитать описание обновления."); return;
+    if (!parser.reserve(24)) { abort("Недостаточно памяти для описания обновления. Повторите попытку."); return; }
+    if (!parser.parse(document.data, uint16_t(document.size)) || parser.hasError()) {
+        char reason[192];
+        snprintf(reason, sizeof(reason), "Ошибка JSON описания обновления: код %u, позиция %u.",
+                 unsigned(parser.getError()), unsigned(parser.errorIndex()));
+        abort(reason); return;
     }
     const String targetVersion = parser["version"].toString();
     const String targetBoard = parser["board"].toString();
