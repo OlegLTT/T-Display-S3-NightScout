@@ -134,6 +134,67 @@ bool check_delta_colors(lv_obj_t* screens[2], const char* output) {
     std::puts("PASS: delta colors, sign, rounding, missing/stale data on main and clock screens");
     return true;
 }
+
+#if defined(BOARD_M5CORE_S3)
+unsigned navigation_actions;
+ui_navigation::Action last_navigation_action;
+
+void record_navigation_action(ui_navigation::Action action) {
+    ++navigation_actions;
+    last_navigation_action = action;
+}
+
+bool check_alarm_touch() {
+    using namespace ui_navigation;
+    init(record_navigation_action);
+    // Include the screen edges and the usual snooze button in all screen modes.
+    const int16_t points[][2] = {{0, 0}, {319, 239}, {160, 220}, {160, 100}};
+    for (int mode = 0; mode < 3; ++mode) {
+        for (const auto& point : points) {
+            update(mode == 1, mode == 2);
+            set_alarm_status(true, true, true, true, 0, 0);
+            navigation_actions = 0;
+            if (!feed_touch(true, point[0], point[1])) return false;
+            // Pending emergency input survives a screen-mode change before poll().
+            update(false, false);
+            poll();
+            if (navigation_actions != 1 || last_navigation_action != Action::PauseSoundingAlarm)
+                return false;
+
+            set_alarm_status(true, true, false, true, 1800, 30);
+            // Publishing the pause must not turn the rest of this contact into a swipe/click.
+            if (!feed_touch(true, 20, 100) || !feed_touch(true, 300, 100)
+                || !feed_touch(false, 300, 100)) return false;
+            poll();
+            if (navigation_actions != 1) return false;
+
+            // A fresh contact after release uses the normal navigation immediately.
+            if (feed_touch(true, 250, 100) || feed_touch(true, 50, 100)
+                || feed_touch(false, 50, 100)) return false;
+            poll();
+            if (navigation_actions != 2 || last_navigation_action != Action::SwitchLeft)
+                return false;
+        }
+    }
+    update(true, false);
+    feed_touch(true, 160, 150);
+    feed_touch(true, 160, 20);
+    feed_touch(false, 160, 20);
+    poll();
+    if (navigation_actions != 3 || last_navigation_action != Action::ScrollDown) return false;
+    update(false, true);
+    feed_touch(true, 250, 100);
+    feed_touch(true, 50, 100);
+    feed_touch(false, 50, 100);
+    poll();
+    if (navigation_actions != 3) return false;
+
+    set_alarm_status(true, true, false, true, 0, 0);
+    init(nullptr);
+    std::puts("PASS: alarm touch anywhere, one pause per contact, normal gestures after release");
+    return true;
+}
+#endif
 }
 
 bool getLocalTime(tm* info, uint32_t) {
@@ -168,10 +229,26 @@ int main(int argc, char** argv) {
         || lv_obj_get_style_pad_bottom(main_screen, LV_PART_MAIN) != 44
         || lv_obj_get_style_pad_bottom(clock_screen, LV_PART_MAIN) != 44) return 8;
     ui_navigation::set_alarm_status(true, true, false, true, 0, 0);
-    if (!find_label(lv_layer_top(), "Звук включён")) return 9;
+    if (!find_label(lv_layer_top(), LV_SYMBOL_VOLUME_MAX)) return 9;
     ui_navigation::set_alarm_status(true, true, false, true, 300, 5);
-    if (!find_label(lv_layer_top(), "Отсрочка 5 мин | 5:00")) return 10;
+    if (!find_label(lv_layer_top(), LV_SYMBOL_MUTE)
+        || !find_label(lv_layer_top(), "5")) return 10;
+    lv_screen_load(main_screen);
+    const uint32_t pauses[] = {300, 7200, 1};
+    for (uint32_t seconds : pauses) {
+        ui_navigation::set_alarm_status(true, true, false, true, seconds, 0);
+        advance(250);
+        if (argc > 1) {
+            char filename[256];
+            std::snprintf(filename, sizeof(filename), "%s/alarm-pause-%lu.ppm", argv[1],
+                          (unsigned long)seconds);
+            screenshot(filename);
+        }
+    }
     ui_navigation::set_alarm_status(true, true, false, true, 0, 0);
+#endif
+#if defined(BOARD_M5CORE_S3)
+    if (!check_alarm_touch()) return 11;
 #endif
     lv_obj_t* screens[] = {main_screen, clock_screen};
     if (!check_delta_colors(screens, argc > 1 ? argv[1] : nullptr)) return 7;

@@ -31,7 +31,7 @@ bool ready = false;
 bool attached = false;
 bool sounding = false;
 uint8_t beepIndex = 0;
-bool criticalAlarm = false;
+alarm_sound::Pattern alarmPattern = alarm_sound::Pattern::MissingData;
 uint8_t volumePercent = 100;
 uint32_t startedAt = 0;
 uint32_t duration = 0;
@@ -112,19 +112,19 @@ void service(uint32_t now) {
         if (mode == Mode::Single) mode = Mode::Off;
     }
     if (mode != Mode::Alarm || sounding) return;
+    const bool critical = alarm_sound::is_glucose(alarmPattern);
     const uint32_t interval = beepIndex
-        ? (criticalAlarm ? app_constants::alarm_critical_beep_interval_ms : cfg.secondBeepMs)
-        : (criticalAlarm ? app_constants::alarm_critical_repeat_ms : cfg.repeatMs);
+        ? (critical ? app_constants::alarm_critical_beep_interval_ms : cfg.secondBeepMs)
+        : (critical ? app_constants::alarm_critical_repeat_ms : cfg.repeatMs);
     if (uint32_t(now - lastBeep) < interval) return;
-    if (!startSound(criticalAlarm ? app_constants::alarm_critical_beep_ms : cfg.durationMs)) {
+    if (!startSound(critical ? app_constants::alarm_critical_beep_ms : cfg.durationMs)) {
         silence();
         mode = Mode::Off;
         ready = false;
         return;
     }
     lastBeep = millis();
-    beepIndex = (beepIndex + 1) % (criticalAlarm
-        ? app_constants::alarm_critical_beep_count : app_constants::alarm_beep_count);
+    beepIndex = (beepIndex + 1) % alarm_sound::beep_count(alarmPattern);
 }
 
 void run(void*) {
@@ -194,18 +194,19 @@ void setVolume(uint8_t percent) {
     if (worker) xTaskNotifyGive(worker);
 }
 
-void setAlarm(bool active, bool critical) {
+void setAlarm(bool active, alarm_sound::Pattern pattern) {
     if (!mutex) return;
     xSemaphoreTake(mutex, portMAX_DELAY);
     if (!active || !ready || volumePercent == 0) {
         if (mode != Mode::Off || sounding || attached) silence();
         mode = Mode::Off;
-    } else if (mode != Mode::Alarm || criticalAlarm != critical) {
+    } else if (mode != Mode::Alarm || alarmPattern != pattern) {
         silence();
         mode = Mode::Alarm;
         beepIndex = 0;
-        criticalAlarm = critical;
-        lastBeep = millis() - (criticalAlarm ? app_constants::alarm_critical_repeat_ms : cfg.repeatMs);
+        alarmPattern = pattern;
+        lastBeep = millis() - (alarm_sound::is_glucose(pattern)
+            ? app_constants::alarm_critical_repeat_ms : cfg.repeatMs);
         service(millis());
     }
     xSemaphoreGive(mutex);

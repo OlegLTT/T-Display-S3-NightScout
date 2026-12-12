@@ -2,12 +2,20 @@
 
 #include <cstdint>
 #include "glucose_zone.h"
+#include "alarm_sound.h"
 
 namespace ns_alarm {
 constexpr int32_t max_age_seconds = 600; // Nightscout simplealarms: только данные моложе 10 минут.
 enum class Kind : uint8_t { None, UrgentLow, Low, High, UrgentHigh };
 constexpr uint8_t level(Kind kind) {
     return kind == Kind::UrgentLow || kind == Kind::UrgentHigh ? 2 : kind == Kind::None ? 0 : 1;
+}
+
+// При отсутствии свежей глюкозной тревоги звук может включить только потеря данных.
+constexpr alarm_sound::Pattern sound_pattern(Kind kind) {
+    return kind == Kind::UrgentLow || kind == Kind::Low ? alarm_sound::Pattern::LowGlucose
+        : kind == Kind::UrgentHigh || kind == Kind::High ? alarm_sound::Pattern::HighGlucose
+        : alarm_sound::Pattern::MissingData;
 }
 
 // Пороги в status.settings.thresholds нормализованы Nightscout в mg/dl независимо от units.

@@ -17,6 +17,13 @@ static_assert(ns_alarm::classify(6.f,30,nsBounds)==ns_alarm::Kind::None,"normal 
 static_assert(ns_alarm::classify(2.9f,600,nsBounds)==ns_alarm::Kind::None,"stale measurements cannot sound");
 static_assert(ns_alarm::classify(15.f,INT32_MAX,nsBounds)==ns_alarm::Kind::None,"unknown timestamp cannot sound");
 static_assert(ns_alarm::classify(15.f,-1,nsBounds)==ns_alarm::Kind::None,"future timestamp cannot sound");
+static_assert(alarm_sound::beep_count(ns_alarm::sound_pattern(ns_alarm::classify(2.9f,30,nsBounds)))==3,
+    "low glucose must select three beeps on every board");
+static_assert(alarm_sound::beep_count(ns_alarm::sound_pattern(ns_alarm::classify(15.f,30,nsBounds)))==2,
+    "high glucose must select two beeps on every board");
+static_assert(alarm_sound::beep_count(ns_alarm::sound_pattern(ns_alarm::classify(2.9f,900,nsBounds)))==1
+    && alarm_sound::beep_count(ns_alarm::sound_pattern(ns_alarm::Kind::None))==1,
+    "missing data must select one beep even if the last glucose was low");
 static_assert(ns_alarm::classify(std::numeric_limits<float>::quiet_NaN(),0,nsBounds)==ns_alarm::Kind::None,"NaN cannot sound");
 static_assert(ns_alarm::mgdl_to_mmol(180.1559f)>9.999f && ns_alarm::mgdl_to_mmol(180.1559f)<10.001f,"status thresholds use Nightscout MMOL_TO_MGDL regardless of display units");
 

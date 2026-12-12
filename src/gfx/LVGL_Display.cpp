@@ -95,8 +95,8 @@ void LVGL_Display::init_touch() {
             last_point.y = y;
         }
         data->point = last_point;
-        data->state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-        ui_navigation::feed_touch(pressed, last_point.x, last_point.y);
+        const bool consumed = ui_navigation::feed_touch(pressed, last_point.x, last_point.y);
+        data->state = pressed && !consumed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     });
 #endif
 }

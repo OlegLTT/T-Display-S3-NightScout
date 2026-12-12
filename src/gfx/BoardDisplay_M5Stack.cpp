@@ -71,30 +71,32 @@ void BoardDisplay_M5Stack::set_alarm_volume(uint8_t percent) {
     M5.Speaker.setVolume((uint16_t(percent > 100 ? 100 : percent) * 255 + 50) / 100);
 }
 
-void BoardDisplay_M5Stack::set_alarm_sound(bool active, bool critical) {
+void BoardDisplay_M5Stack::set_alarm_sound(bool active, alarm_sound::Pattern pattern) {
     active = active && m_sound_available;
-    if (active == m_alarm_active && (!active || critical == m_critical_alarm)) return;
+    if (active == m_alarm_active && (!active || pattern == m_alarm_pattern)) return;
     m_alarm_active = active;
     M5.Speaker.stop(0);
     if (!active) {
         return;
     }
-    m_critical_alarm = critical;
+    m_alarm_pattern = pattern;
     m_beep_index = 0;
     const uint32_t now = millis();
-    m_last_beep = now - (critical ? app_constants::alarm_critical_repeat_ms : app_constants::alarm_repeat_ms);
+    m_last_beep = now - (alarm_sound::is_glucose(pattern)
+        ? app_constants::alarm_critical_repeat_ms : app_constants::alarm_repeat_ms);
     update_alarm_sound(now);
 }
 
 // Количество и интервалы совпадают с T-Display; конечная длительность не зависит от задержек цикла.
 void BoardDisplay_M5Stack::update_alarm_sound(uint32_t now) {
     if (!m_alarm_active) return;
+    const bool critical = alarm_sound::is_glucose(m_alarm_pattern);
     const uint32_t interval = m_beep_index
-        ? (m_critical_alarm ? app_constants::alarm_critical_beep_interval_ms : app_constants::alarm_second_beep_ms)
-        : (m_critical_alarm ? app_constants::alarm_critical_repeat_ms : app_constants::alarm_repeat_ms);
+        ? (critical ? app_constants::alarm_critical_beep_interval_ms : app_constants::alarm_second_beep_ms)
+        : (critical ? app_constants::alarm_critical_repeat_ms : app_constants::alarm_repeat_ms);
     if (now - m_last_beep < interval) return;
 
-    const uint32_t duration = m_critical_alarm ? app_constants::alarm_critical_beep_ms : app_constants::alarm_beep_ms;
+    const uint32_t duration = critical ? app_constants::alarm_critical_beep_ms : app_constants::alarm_beep_ms;
     if (!M5.Speaker.tone(app_constants::alarm_frequency_hz, duration, 0, true)) {
         M5.Speaker.stop(0);
         m_alarm_active = false;
@@ -102,8 +104,7 @@ void BoardDisplay_M5Stack::update_alarm_sound(uint32_t now) {
         return;
     }
     m_last_beep = now;
-    m_beep_index = (m_beep_index + 1) % (m_critical_alarm
-        ? app_constants::alarm_critical_beep_count : app_constants::alarm_beep_count);
+    m_beep_index = (m_beep_index + 1) % alarm_sound::beep_count(m_alarm_pattern);
 }
 
 void BoardDisplay_M5Stack::set_transfer_done_callback(transfer_done_callback_t cb, void* user_data) {
@@ -129,6 +130,12 @@ void BoardDisplay_M5Stack::update() {
     update_alarm_sound(now);
 
 #if defined(BOARD_M5STACK)
+    // После паузы не выдаём click/hold от того же нажатия или комбинации.
+    if (m_buttons_suppressed) {
+        if (M5.BtnA.isReleased() && M5.BtnB.isReleased() && M5.BtnC.isReleased())
+            m_buttons_suppressed = false;
+        return;
+    }
     const bool ac_pressed = M5.BtnA.isPressed() && M5.BtnC.isPressed();
     const bool ac_released = M5.BtnA.isReleased() && M5.BtnC.isReleased();
     if (ac_pressed && !m_buttons_ac_active) {
@@ -193,6 +200,7 @@ bool BoardDisplay_M5Stack::take_button_press() {
 void BoardDisplay_M5Stack::reset_button_events() {
 
 #if defined(BOARD_M5STACK)
+    m_buttons_suppressed = false;
     m_buttons_ac_active = false;
     m_buttons_ac_held = false;
 #endif
@@ -204,6 +212,13 @@ void BoardDisplay_M5Stack::reset_button_events() {
     m_button_clicked_at = 0;
     m_button_pressed = false;
     for (auto& event : m_button_events) event = button_event::none;
+}
+
+void BoardDisplay_M5Stack::suppress_button_events_until_release() {
+    reset_button_events();
+#if defined(BOARD_M5STACK)
+    m_buttons_suppressed = true;
+#endif
 }
 
 bool BoardDisplay_M5Stack::get_touch(uint16_t& x, uint16_t& y) const {

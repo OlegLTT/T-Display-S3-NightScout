@@ -2,6 +2,7 @@
 #pragma once
 
 #include "app_constants.h"
+#include "alarm_sound.h"
 #include <cstdint>
 
 namespace buzzer {
@@ -36,8 +37,8 @@ bool available();
 // Пассивный buzzer: линейная шкала PWM, 0 — полное отключение, 100 — duty 50%.
 // Активный buzzer поддерживает только выключение/включение.
 void setVolume(uint8_t percent);
-// Обычная тревога: два писка; критическая: три коротких с более частым повтором.
-void setAlarm(bool active, bool critical = false);
+// Низкий сахар: три писка; высокий: два; потеря данных: один.
+void setAlarm(bool active, alarm_sound::Pattern pattern = alarm_sound::Pattern::MissingData);
 // Одиночный сигнал на фиксированной частоте 2000 Гц.
 bool play(uint32_t durationMs = app_constants::alarm_beep_ms);
 // Немедленно отсоединяет LEDC и восстанавливает уровень покоя.

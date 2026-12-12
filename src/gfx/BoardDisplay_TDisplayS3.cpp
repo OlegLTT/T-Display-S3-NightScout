@@ -37,8 +37,8 @@ void BoardDisplay_TDisplayS3::set_alarm_volume(uint8_t percent) {
     buzzer::setVolume(m_alarm_volume);
 }
 
-void BoardDisplay_TDisplayS3::set_alarm_sound(bool active) {
-    buzzer::setAlarm(active && m_alarm_volume > 0);
+void BoardDisplay_TDisplayS3::set_alarm_sound(bool active, alarm_sound::Pattern pattern) {
+    buzzer::setAlarm(active && m_alarm_volume > 0, pattern);
 }
 
 bool BoardDisplay_TDisplayS3::alarm_sound_available() const { return buzzer::available(); }

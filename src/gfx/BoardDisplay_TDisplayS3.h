@@ -1,6 +1,7 @@
 // Дисплей ST7789 по шине i80 и пассивный buzzer T-Display S3 на GPIO13.
 #pragma once
 #include "../app_constants.h"
+#include "../alarm_sound.h"
 #include <cstdint>
 #include <esp_lcd_panel_io.h>
 
@@ -17,7 +18,7 @@ public:
     uint16_t height() const;
 
     void set_backlight(brightness_level level);
-    void set_alarm_sound(bool active);
+    void set_alarm_sound(bool active, alarm_sound::Pattern pattern = alarm_sound::Pattern::MissingData);
     void set_alarm_volume(uint8_t percent);
     bool alarm_sound_available() const;
     void set_transfer_done_callback(transfer_done_callback_t cb, void* user_data);

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "board_config.h"
+#include "../alarm_sound.h"
 
 #if defined(BOARD_USES_M5UNIFIED)
 
@@ -22,7 +23,7 @@ public:
     uint16_t height() const;
 
     void set_backlight(brightness_level level);
-    void set_alarm_sound(bool active, bool critical = false);
+    void set_alarm_sound(bool active, alarm_sound::Pattern pattern = alarm_sound::Pattern::MissingData);
     void set_alarm_volume(uint8_t percent);
     bool alarm_sound_available() const { return m_sound_available; }
     void set_transfer_done_callback(transfer_done_callback_t cb, void* user_data);
@@ -34,6 +35,7 @@ public:
     button_event take_button_event(button_id id = button_id::power);
     bool take_button_press();
     void reset_button_events();
+    void suppress_button_events_until_release();
 
 private:
     BoardDisplay_M5Stack();
@@ -45,7 +47,7 @@ private:
     void update_alarm_sound(uint32_t now);
     bool m_sound_available = false;
     bool m_alarm_active = false;
-    bool m_critical_alarm = false;
+    alarm_sound::Pattern m_alarm_pattern = alarm_sound::Pattern::MissingData;
     uint8_t m_beep_index = 0;
     uint32_t m_last_beep = 0;
 
@@ -54,6 +56,7 @@ private:
 
     button_event m_button_events[5] = {};
 #if defined(BOARD_M5STACK)
+    bool m_buttons_suppressed = false;
     bool m_buttons_ac_active = false;
     bool m_buttons_ac_held = false;
 #endif

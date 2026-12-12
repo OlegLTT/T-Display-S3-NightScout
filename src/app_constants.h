@@ -55,15 +55,16 @@ constexpr uint8_t default_brightness_percent = 100; // Допустимо 1..100
 constexpr uint8_t snooze_step_minutes = 30;
 constexpr uint8_t snooze_steps = 4;
 constexpr uint32_t snooze_restart_ms = 2000;
-// На всех платах: красная зона — три коротких писка, потеря данных — два.
+// На всех платах: низкий сахар — три писка, высокий — два, потеря данных — один.
 // Интервалы считаются от начала
 // предыдущего писка, а не от его конца; длительность должна быть меньше интервала.
 constexpr uint32_t alarm_frequency_hz = 1800; // Встроенный динамик M5Stack / CoreS3.
 constexpr uint32_t alarm_beep_ms = 180;
 constexpr uint32_t alarm_second_beep_ms = 360;
 constexpr uint32_t alarm_repeat_ms = 4000;
-constexpr uint8_t alarm_beep_count = 2;
-constexpr uint8_t alarm_critical_beep_count = 3;
+constexpr uint8_t alarm_missing_beep_count = 1;
+constexpr uint8_t alarm_high_beep_count = 2;
+constexpr uint8_t alarm_low_beep_count = 3;
 constexpr uint32_t alarm_critical_beep_ms = 100;
 constexpr uint32_t alarm_critical_beep_interval_ms = 200;
 constexpr uint32_t alarm_critical_repeat_ms = 1500;
@@ -146,7 +147,7 @@ static_assert(snooze_step_minutes > 0 && snooze_steps > 0
     && unsigned(snooze_step_minutes) * snooze_steps <= 255, "Invalid snooze range");
 static_assert(alarm_beep_ms > 0 && alarm_beep_ms < alarm_second_beep_ms
     && alarm_beep_ms < alarm_repeat_ms, "Alarm beeps must not overlap");
-static_assert(alarm_beep_count > 0 && alarm_critical_beep_count > 0
+static_assert(alarm_missing_beep_count > 0 && alarm_high_beep_count > 0 && alarm_low_beep_count > 0
     && alarm_critical_beep_ms > 0
     && alarm_critical_beep_ms < alarm_critical_beep_interval_ms
     && alarm_critical_beep_ms < alarm_critical_repeat_ms,

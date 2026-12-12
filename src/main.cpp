@@ -178,14 +178,17 @@ static void tickAlarm();
 static void publishAlarm(uint32_t now);
 static uint64_t snoozeEpoch(uint32_t now);
 
-static void cycleAlarmSnooze() {
+// Во время тревоги пауза доступна на любом экране, включая настройки.
+static bool cycleAlarmSnooze(bool soundingOnly = false) {
   tickAlarm();
-  if (portal.active() || !alarmState.enabled()) return;
   const uint32_t now = millis();
+  if (!alarmState.enabled()
+      || (soundingOnly ? !alarmState.should_sound(now) : portal.active())) return false;
   alarmState.cycle_snooze(now);
   snoozeLan.announce(alarmState, snoozeEpoch(now), now);
   publishAlarm(now);
   logs::logIf("[SNOOZE] %u min", unsigned(alarmState.snooze_minutes()));
+  return true;
 }
 
 #endif
@@ -193,6 +196,9 @@ static void cycleAlarmSnooze() {
 #if defined(BOARD_M5CORE_S3)
 static void onTouchAction(ui_navigation::Action action) {
   switch (action) {
+    case ui_navigation::Action::PauseSoundingAlarm:
+      cycleAlarmSnooze(true);
+      break;
     case ui_navigation::Action::CycleAlarmSnooze:
       cycleAlarmSnooze();
       break;
@@ -247,6 +253,10 @@ static void tickM5StackButtons() {
   const auto c = display.take_button_event(Button::c);
   const auto ac = display.take_button_event(Button::a_c);
   const bool pressed = display.take_button_press();
+  if (pressed && cycleAlarmSnooze(true)) {
+    display.suppress_button_events_until_release();
+    return;
+  }
   if (portal.active()) {
     // Отпускание кнопки, открывшей настройки, не перезапускает устройство.
     if (pressed) g_rebootRequested = true;
@@ -273,6 +283,7 @@ static void tickM5StackButtons() {
 #if defined(BOARD_TDISPLAY_S3)
 
 static bool g_bothHoldLatched = false;
+static bool g_alarmButtonsConsumed = false;
 static uint32_t g_lastScrollMs = 0;
 
 // В журнале кнопки прокручивают записи; удержание обеих открывает журнал.
@@ -280,6 +291,21 @@ static void tickButtons() {
   const uint32_t now = millis();
   bool uTick = btnUser.tick();
   bool bTick = btnBoot.tick();
+  // Одно нажатие ставит тревогу на паузу; его удержание и отпускание поглощаются.
+  if (g_alarmButtonsConsumed) {
+    btnUser.skipEvents();
+    btnBoot.skipEvents();
+    if (!btnUser.pressing() && !btnBoot.pressing()) g_alarmButtonsConsumed = false;
+    return;
+  }
+  if ((btnUser.press() || btnBoot.press()) && cycleAlarmSnooze(true)) {
+    g_alarmButtonsConsumed = true;
+    btnUser.skipEvents();
+    btnBoot.skipEvents();
+    btnBoth = uButtonMulti{};
+    g_bothHoldLatched = false;
+    return;
+  }
   // Реагируем на новое нажатие до обработки комбинаций; удержание входа не перезапускает устройство.
   if (portal.active()) {
     if (btnUser.press() || btnBoot.press()) g_rebootRequested = true;
@@ -628,11 +654,7 @@ static void publishAlarm(uint32_t now) {
   backlight.setAlarmBoost(sounding);
   auto& display = gfx::Display::instance();
   display.set_alarm_volume(appCfg.alarmVolume);
-#if defined(BOARD_TDISPLAY_S3)
-  buzzer::setAlarm(sounding, severity==2);
-#else
-  display.set_alarm_sound(sounding, severity==2);
-#endif
+  display.set_alarm_sound(sounding, ns_alarm::sound_pattern(nsAlarmKind));
   const auto& data=haveLastGood?lastGood:nsData;
   const int32_t age=computeAgeSec(data.update_time_ms);
   ui_navigation::set_alarm_status(enabled,
