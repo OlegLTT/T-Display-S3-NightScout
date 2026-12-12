@@ -63,7 +63,7 @@ def main():
                     Path('test/render_support/Arduino.h').stat().st_mtime)
     sources = list((lvgl / 'src').rglob('*.c')) + list(Path('src/fonts').glob('*.c'))
     sources += [Path('src') / name for name in
-                ('ui_main.cpp', 'ui_clock.cpp', 'ui_ns_view.cpp', 'ui_ns_cache.cpp', 'ui_navigation.cpp')]
+                ('ui_main.cpp', 'ui_clock.cpp', 'ui_ns_view.cpp', 'ui_ns_cache.cpp', 'ui_navigation.cpp', 'ui_settings.cpp')]
     sources.append(Path('test/test_ui_render.cpp'))
 
     def compile_source(source):

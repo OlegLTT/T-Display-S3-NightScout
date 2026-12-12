@@ -6,17 +6,17 @@
 #include <cstring>
 #include <cstdio>
 
-#include "captive_portal.h"
-#include <IPAddress.h>
-
 #include <lvgl.h>
   #include "src/libs/qrcode/lv_qrcode.h"
 
 static constexpr int margin = 6;
 static constexpr int gap    = 6;
 
-static constexpr int qrBig   = 104;
-static constexpr int qrSmall = 64;
+#if defined(BOARD_TDISPLAY_S3)
+static constexpr int qrBig = 96, qrSmall = 48, footerHeight = 34;
+#else
+static constexpr int qrBig = 104, qrSmall = 64, footerHeight = 44;
+#endif
 
 static lv_obj_t* settings_screen = nullptr;
 
@@ -31,6 +31,9 @@ static lv_obj_t* label_pass  = nullptr;
 static lv_obj_t* label_l2a   = nullptr;
 static lv_obj_t* label_l2b   = nullptr;
 static lv_obj_t* label_url   = nullptr;
+static lv_obj_t* firmware_footer = nullptr;
+static lv_obj_t* firmware_text = nullptr;
+static void (*update_callback)() = nullptr;
 
 static char lastWifiPayload[320] = {0};
 static char lastUrlPayload[32]   = {0};
@@ -54,11 +57,6 @@ static void wifiEscape(const char* in, char* out, size_t outLen) {
   out[w] = '\0';
 }
 
-static void buildUrl(const IPAddress& ip, char* out, size_t outLen) {
-  snprintf(out, outLen, "http://%u.%u.%u.%u/",
-           (unsigned)ip[0], (unsigned)ip[1], (unsigned)ip[2], (unsigned)ip[3]);
-}
-
 static void set_label_text_safe(lv_obj_t* lbl, const char* txt) {
   if (!lbl) return;
   lv_label_set_text(lbl, txt ? txt : "");
@@ -71,14 +69,14 @@ static void update_qr_if_changed(lv_obj_t* qr, const char* payload,
 
   if (strncmp(payload, lastBuf, lastCap) == 0) return;
 
-  strlcpy(lastBuf, payload, lastCap);
+  std::snprintf(lastBuf, lastCap, "%s", payload);
 
   lv_qrcode_set_data(qr, payload);
 }
 
 lv_obj_t* ui_settings_create() {
   const int W = ui_layout::content_width();
-  const int H = ui_layout::content_height(false);
+  const int H = ui_layout::content_height(false) - footerHeight;
 
   settings_screen = lv_obj_create(nullptr);
   ui_layout::prepare_screen(settings_screen, false);
@@ -210,7 +208,7 @@ lv_qrcode_set_quiet_zone(qr_url, true);
 
   constexpr int lineStep = 18;
   const int textTop = H - margin - 2 * lineStep;
-  lv_label_set_text(label_l2a, "2) Откройте в браузере:");
+  lv_label_set_text(label_l2a, "2) Откройте адрес:");
   lv_obj_add_flag(label_l2b, LV_OBJ_FLAG_HIDDEN);
   lv_obj_t* lines[] = {label_l2a, label_url};
   for (int i = 0; i < 2; ++i) {
@@ -223,7 +221,7 @@ lv_qrcode_set_quiet_zone(qr_url, true);
 #elif defined(BOARD_USES_M5UNIFIED)
 
   constexpr int lineStep = 18;
-  const int textTop = H - margin - 4 * lineStep;
+  const int textTop = H - margin - 3 * lineStep;
   lv_obj_t* lines[] = {label_l2a, label_l2b, label_url};
   for (int i = 0; i < 3; ++i) {
     lv_obj_set_align(lines[i], LV_ALIGN_TOP_LEFT);
@@ -240,18 +238,43 @@ lv_qrcode_set_quiet_zone(qr_url, true);
   lv_qrcode_update(qr_wifi, "", 0);
   lv_qrcode_update(qr_url,  "", 0);
 
+#if defined(BOARD_M5CORE_S3)
+  firmware_footer = lv_button_create(settings_screen);
+  lv_obj_add_event_cb(firmware_footer, [](lv_event_t*) {
+    if (update_callback && !lv_obj_has_state(firmware_footer, LV_STATE_DISABLED)) update_callback();
+  }, LV_EVENT_CLICKED, nullptr);
+#else
+  firmware_footer = lv_obj_create(settings_screen);
+  lv_obj_remove_flag(firmware_footer, LV_OBJ_FLAG_CLICKABLE);
+#endif
+  lv_obj_remove_style_all(firmware_footer);
+  lv_obj_remove_flag(firmware_footer, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_size(firmware_footer, W, footerHeight);
+  lv_obj_set_pos(firmware_footer, 0, H);
+  lv_obj_set_style_bg_color(firmware_footer, lv_color_hex(0x101820), 0);
+  lv_obj_set_style_bg_opa(firmware_footer, LV_OPA_COVER, 0);
+  firmware_text = lv_label_create(firmware_footer);
+  lv_obj_set_style_text_font(firmware_text, &corporate_s_w10_12, 0);
+  lv_obj_set_style_text_color(firmware_text, lv_color_white(), 0);
+  lv_obj_set_pos(firmware_text, margin, 2);
+  lv_obj_set_width(firmware_text, W - 2 * margin);
+  lv_label_set_long_mode(firmware_text, LV_LABEL_LONG_CLIP);
+  lv_obj_remove_flag(firmware_text, LV_OBJ_FLAG_CLICKABLE);
+  lv_label_set_text(firmware_text, "");
+
   return settings_screen;
 }
 
-void ui_settings_update_from_portal(const CaptivePortal& portal) {
+void ui_settings_set_update_callback(void (*callback)()) { update_callback = callback; }
+void ui_settings_set_firmware_info(const char* text, bool busy) {
+  if (!firmware_text) return;
+  if (std::strcmp(lv_label_get_text(firmware_text), text)) lv_label_set_text(firmware_text, text);
+  if (busy) lv_obj_add_state(firmware_footer, LV_STATE_DISABLED);
+  else lv_obj_remove_state(firmware_footer, LV_STATE_DISABLED);
+}
+
+void ui_settings_update_connection(const char* ssid, const char* pass, const char* urlPayload) {
   if (!settings_screen) return;
-
-  const String& ssidS = portal.apSsid();
-  const String& passS = portal.apPass();
-  const IPAddress ip  = portal.apIP();
-
-  const char* ssid = ssidS.c_str();
-  const char* pass = passS.c_str();
 
   set_label_text_safe(label_ssid, ssid);
   set_label_text_safe(label_pass, pass);
@@ -265,9 +288,6 @@ void ui_settings_update_from_portal(const CaptivePortal& portal) {
   snprintf(wifiPayload, sizeof(wifiPayload),
            "WIFI:T:WPA;S:%s;P:%s;;",
            ssidEsc, passEsc);
-
-  char urlPayload[32];
-  buildUrl(ip, urlPayload, sizeof(urlPayload));
 
   set_label_text_safe(label_url, urlPayload);
 

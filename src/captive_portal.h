@@ -22,7 +22,12 @@ public:
     _restartPending = true; _restartAt = millis(); _restartDelay = 150;
   }
   bool updating() const { return _ota.busy(); }
-  void checkFirmwareUpdates(uint32_t now, bool networkIdle) { _ota.tickAvailability(now, networkIdle && !_active); }
+  void checkFirmwareUpdates(uint32_t now, bool networkIdle) { _ota.tickAvailability(now, networkIdle && !_restartPending); }
+  void requestFirmwareCheck() { _ota.requestAvailabilityCheck(); }
+  FirmwareUpdate::Status firmwareStatus() const { return _ota.status(); }
+  bool startFirmwareUpdate() {
+    return _active && !_restartPending && !_ota.busy() && !_ota.checkingAvailability() && _ota.startGithub();
+  }
   bool firmwareUpdateAvailable() const { return _ota.updateAvailable(); }
   const String& apSsid() const { return _apSsid; }
   const String& apPass() const { return _apPass; }

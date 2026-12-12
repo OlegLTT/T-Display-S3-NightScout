@@ -53,13 +53,19 @@ bool FirmwareUpdate::checkingAvailability() const {
     portEXIT_CRITICAL(&_lock);
     return value;
 }
+void FirmwareUpdate::requestAvailabilityCheck() {
+    portENTER_CRITICAL(&_lock);
+    _checkRequested = true;
+    portEXIT_CRITICAL(&_lock);
+}
 void FirmwareUpdate::tickAvailability(uint32_t now, bool networkIdle) {
     const bool online = WiFi.status() == WL_CONNECTED
         && time(nullptr) > app_constants::valid_epoch_seconds;
     portENTER_CRITICAL(&_lock);
-    const bool start = _monitor.due(now, online,
-        networkIdle && !_checkingAvailability && !active(_status.state));
-    if (start) _checkingAvailability = true;
+    const bool idle = networkIdle && !_checkingAvailability && !active(_status.state);
+    const bool due = _monitor.due(now, online, idle);
+    const bool start = idle && online && (due || _checkRequested);
+    if (start) { _checkingAvailability = true; _checkRequested = false; }
     portEXIT_CRITICAL(&_lock);
     if (!start) return;
     if (!capacity() || xTaskCreate([](void* instance) {
@@ -103,7 +109,7 @@ void FirmwareUpdate::setState(State state, const char* message) {
 bool FirmwareUpdate::claim(State state) {
     portENTER_CRITICAL(&_lock);
     const bool accepted = !active(_status.state) && !_checkingAvailability;
-    if (accepted) { _status = Status{}; _status.state = state; }
+    if (accepted) { _status = Status{}; _status.state = state; _checkRequested = false; }
     portEXIT_CRITICAL(&_lock);
     if (!accepted) return false;
     _received = _total = _prefixLength = 0;

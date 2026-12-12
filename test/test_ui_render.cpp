@@ -3,6 +3,7 @@
 #include "ui_main.h"
 #include "ui_clock.h"
 #include "ui_navigation.h"
+#include "ui_settings.h"
 #include "ui_layout.h"
 #include "ui_ns_view.h"
 #include <cstdio>
@@ -69,6 +70,47 @@ lv_obj_t* find_label(lv_obj_t* root, const char* text) {
 }
 
 uint32_t rgb(lv_color_t color) { return lv_color_to_u32(color) & 0xFFFFFF; }
+unsigned settings_updates;
+void settings_update_callback() { ++settings_updates; }
+bool check_settings_footer(const char* output) {
+    auto* screen = ui_settings_create();
+    ui_settings_set_update_callback(settings_update_callback);
+    ui_settings_update_connection("NS-Monitior-Setup", "12345678", "http://192.168.4.1/");
+#if defined(BOARD_M5CORE_S3)
+    const char* text = "Прошивка 1.1.4 / новая 1.1.5\nОбновить: нажмите здесь";
+#elif defined(BOARD_M5STACK)
+    const char* text = "Прошивка 1.1.4 / новая 1.1.5\nОбновить: держите кнопку 1 (A) 6 сек.";
+#else
+    const char* text = "Прошивка 1.1.4 / новая 1.1.5\nОбновить: держите BOOT 6 сек.";
+#endif
+    ui_settings_set_firmware_info(text, false);
+    lv_screen_load(screen); advance(600);
+    auto* label = find_label(screen, text);
+    if (!label || rgb(lv_obj_get_style_text_color(label, LV_PART_MAIN)) != 0xFFFFFF) return false;
+    auto* footer = lv_obj_get_parent(label);
+    if (lv_obj_get_y(footer) < 130 || lv_obj_get_y(footer) + lv_obj_get_height(footer) != screen_height) return false;
+    unsigned white_pixels = 0;
+    for (int y = lv_obj_get_y(footer); y < screen_height; ++y)
+        for (int x = 0; x < 320; ++x) if (framebuffer[y * 320 + x] == 0xFFFF) ++white_pixels;
+    if (white_pixels < 20) return false; // Catch failed draw layers, not just label metadata.
+#if defined(BOARD_M5CORE_S3)
+    settings_updates = 0;
+    lv_obj_send_event(footer, LV_EVENT_CLICKED, nullptr);
+    if (settings_updates != 1) return false;
+    ui_settings_set_firmware_info(text, true);
+    lv_obj_send_event(footer, LV_EVENT_CLICKED, nullptr);
+    if (settings_updates != 1) return false;
+    ui_settings_set_firmware_info(text, false);
+#endif
+    if (output) {
+        char path[256]; std::snprintf(path, sizeof(path), "%s/settings-firmware.ppm", output); screenshot(path);
+    }
+    ui_settings_set_firmware_info("Прошивка 1.1.4\nЗагрузка: 50%. Не отключайте питание.", true);
+    advance(300);
+    if (!lv_obj_has_state(footer, LV_STATE_DISABLED) || lv_mem_test() != LV_RESULT_OK) return false;
+    std::puts("PASS: settings firmware footer, native dimensions, update button and busy guard");
+    return true;
+}
 
 bool check_delta_colors(lv_obj_t* screens[2], const char* output) {
     struct Example { float value; const char* text; uint32_t color; };
@@ -432,6 +474,7 @@ int main(int argc, char** argv) {
         std::printf("screen=%d free=%lu largest=%lu flushes=%u\n", screen,
             (unsigned long)memory.free_size, (unsigned long)memory.free_biggest_size, flushes);
     }
+    if (!check_settings_footer(argc > 1 ? argv[1] : nullptr)) return 14;
     std::puts("PASS: production UI rendered all glucose values and Nightscout trends");
 }
 #endif

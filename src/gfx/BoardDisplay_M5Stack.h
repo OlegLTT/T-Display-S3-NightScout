@@ -34,6 +34,7 @@ public:
 
     button_event take_button_event(button_id id = button_id::power);
     bool take_button_press();
+    bool settings_button_pressed() const;
     void reset_button_events();
     void suppress_button_events_until_release();
 

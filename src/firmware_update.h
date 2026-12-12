@@ -27,6 +27,7 @@ public:
     void abort(const char* reason);
     bool startGithub();
     void tickAvailability(uint32_t now, bool networkIdle);
+    void requestAvailabilityCheck();
     bool updateAvailable() const;
     bool checkingAvailability() const;
     static const char* board();
@@ -37,6 +38,7 @@ private:
     Status _status;
     ota_check::Monitor _monitor;
     bool _checkingAvailability = false;
+    bool _checkRequested = false;
     struct Manifest {
         char version[16] = {};
         char sha256[65] = {};

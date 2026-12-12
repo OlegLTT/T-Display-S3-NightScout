@@ -197,6 +197,14 @@ bool BoardDisplay_M5Stack::take_button_press() {
     return pressed;
 }
 
+bool BoardDisplay_M5Stack::settings_button_pressed() const {
+#if defined(BOARD_M5STACK)
+    return !m_buttons_suppressed && M5.BtnA.isPressed() && M5.BtnB.isReleased() && M5.BtnC.isReleased();
+#else
+    return false;
+#endif
+}
+
 void BoardDisplay_M5Stack::reset_button_events() {
 
 #if defined(BOARD_M5STACK)

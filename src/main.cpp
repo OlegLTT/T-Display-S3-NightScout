@@ -31,6 +31,7 @@
 #include "alarm_state.h"
 #include "snooze_lan.h"
 #include "glucose_zone.h"
+#include "settings_hold.h"
 
 #if defined(BOARD_TDISPLAY_S3)
   #define UB_DEB_TIME app_constants::button_debounce_ms
@@ -82,6 +83,14 @@ static volatile bool g_rebootRequested = false;
 
 static time_t lastNtpSync = 0;
 static bool g_ntpWasValid = false;
+static settings_hold::Button settingsUpdateButton;
+static bool settingsUpdateRequested = false;
+static void requestSettingsUpdate() { settingsUpdateRequested = true; }
+static void tickSettingsUpdateButton(bool pressed) {
+  const auto action = settingsUpdateButton.tick(millis(), pressed, portal.updating());
+  if (action == settings_hold::Action::Update) requestSettingsUpdate();
+  else if (action == settings_hold::Action::Exit) g_rebootRequested = true;
+}
 
 enum class ScreenId : uint8_t { SCREEN_MAIN, SCREEN_CLOCK, SCREEN_LOGS, SCREEN_SETTINGS };
 
@@ -157,6 +166,9 @@ static void enterSettings() {
   currentScreen = ScreenId::SCREEN_SETTINGS;
   backlight.setSettingsBoost(true);
   portal.begin(&g_logs, &settingsStore, &appCfg);
+  settingsUpdateButton.reset();
+  settingsUpdateRequested = false;
+  portal.requestFirmwareCheck();
   needUpdateScreen = true;
 }
 
@@ -224,7 +236,7 @@ static void onTouchAction(ui_navigation::Action action) {
 static void tickCoreButton() {
   using Event = gfx::Display::button_event;
   const auto event = gfx::Display::instance().take_button_event();
-  if (portal.updating()) return;
+  if (portal.updating()) { settingsUpdateButton.reset(); return; }
   if (portal.active()) {
     if (event != Event::none) g_rebootRequested = true;
     return;
@@ -255,13 +267,16 @@ static void tickM5StackButtons() {
   const auto ac = display.take_button_event(Button::a_c);
   const bool pressed = display.take_button_press();
   if (pressed && cycleAlarmSnooze(true)) {
+    settingsUpdateButton.reset();
     display.suppress_button_events_until_release();
     return;
   }
-  if (portal.updating()) return;
+  if (portal.updating()) { settingsUpdateButton.reset(); return; }
   if (portal.active()) {
     // Отпускание кнопки, открывшей настройки, не перезапускает устройство.
-    if (pressed) g_rebootRequested = true;
+    const bool settingsPressed = display.settings_button_pressed();
+    if (pressed && !settingsPressed) g_rebootRequested = true;
+    tickSettingsUpdateButton(settingsPressed);
     return;
   }
 
@@ -301,6 +316,7 @@ static void tickButtons() {
     return;
   }
   if ((btnUser.press() || btnBoot.press()) && cycleAlarmSnooze(true)) {
+    settingsUpdateButton.reset();
     g_alarmButtonsConsumed = true;
     btnUser.skipEvents();
     btnBoot.skipEvents();
@@ -308,10 +324,11 @@ static void tickButtons() {
     g_bothHoldLatched = false;
     return;
   }
-  if (portal.updating()) { btnUser.skipEvents(); btnBoot.skipEvents(); return; }
+  if (portal.updating()) { settingsUpdateButton.reset(); btnUser.skipEvents(); btnBoot.skipEvents(); return; }
   // Реагируем на новое нажатие до обработки комбинаций; удержание входа не перезапускает устройство.
   if (portal.active()) {
-    if (btnUser.press() || btnBoot.press()) g_rebootRequested = true;
+    if (btnUser.press()) g_rebootRequested = true;
+    tickSettingsUpdateButton(btnBoot.pressing());
     return;
   }
   btnBoth.tick(btnBoot, btnUser);
@@ -529,6 +546,12 @@ static void tickTimeResync() {
 
 static void tickPortal() {
 
+  if (settingsUpdateRequested && !portal.firmwareStatus().checkingVersion) {
+    settingsUpdateRequested = false;
+    g_rebootRequested = false;
+    if (!portal.updating()) portal.startFirmwareUpdate();
+    needUpdateScreen = true;
+  }
   portal.tick();
 #if defined(BOARD_TDISPLAY_S3) || defined(BOARD_USES_M5UNIFIED)
   wifiMgr.tick();
@@ -599,6 +622,7 @@ void setup() {
   g_scr_main  = ui_main_create();
   g_scr_clock = ui_clock_create();
   g_scr_settings = ui_settings_create();
+  ui_settings_set_update_callback(requestSettingsUpdate);
 
   brOverlay.init(lv_layer_top());
 
