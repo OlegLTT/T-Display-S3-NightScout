@@ -18,7 +18,7 @@
 **[Установить через браузер](https://olegltt.github.io/T-Display-S3-NightScout/)** — Chrome или Edge на компьютере.
 
 Готовые прошивки для всех трёх плат и инструкция по обновлению:
-[релиз v1.1.2](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.2).
+[релиз v1.1.3](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.3).
 
 [Установка и обновление](#установка-и-обновление) ·
 [Обновление по Wi-Fi](#обновление-по-wi-fi-ota) ·
@@ -66,7 +66,7 @@
 После установки потребуется заново указать Wi-Fi и Nightscout.
 
 Для **обновления с сохранением настроек** скачайте архив своей платы из
-[релиза v1.1.2](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.2)
+[релиза v1.1.3](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.3)
 и следуйте разделу об обновлении в приложенной инструкции `INSTALL-RU.md`.
 В архиве есть отдельное приложение `firmware.bin` для совместимой уже установленной прошивки.
 
@@ -485,7 +485,7 @@ pio run -e m5stack -t upload
 Приложение `firmware.bin` записывается по адресу `0x10000` при совместимой
 разметке Flash. Полный образ `firmware-full.bin` записывается по адресу `0x0`
 и очищает настройки. Команды для ESP32 и ESP32-S3 приведены в `INSTALL-RU.md`
-в [релизе v1.1.2](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.2).
+в [релизе v1.1.3](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.3).
 
 Для CoreS3 / SE задано `board_build.arduino.memory_type = qio_qspi`.
 Если подключено несколько плат, укажите порт, например `--upload-port COM5`.
@@ -747,7 +747,7 @@ node --experimental-vm-modules test/test_web_installer.js
 `m5stack` после фиксации исходников прошивки в Git:
 
 ```powershell
-python scripts/package_m5stack_web.py --version 1.1.2
+python scripts/package_m5stack_web.py --version 1.1.3
 ```
 
 Скрипт проверяет ESP32, параметры Flash, раздел приложения и соответствие ELF,
