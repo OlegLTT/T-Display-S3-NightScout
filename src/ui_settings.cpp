@@ -13,7 +13,7 @@ static constexpr int margin = 6;
 static constexpr int gap    = 6;
 
 #if defined(BOARD_TDISPLAY_S3)
-static constexpr int qrBig = 96, qrSmall = 48, footerHeight = 34;
+static constexpr int qrBig = 104, qrSmall = 64, footerHeight = 34;
 #else
 static constexpr int qrBig = 104, qrSmall = 64, footerHeight = 44;
 #endif
@@ -135,6 +135,11 @@ lv_obj_set_style_blend_mode(label_title, LV_BLEND_MODE_NORMAL, LV_PART_MAIN);
 
   lv_label_set_text(label_l1, "1) Подключитесь к Wi-Fi:");
   y += 18;
+#if defined(BOARD_TDISPLAY_S3)
+  lv_label_set_text(label_l1, "1) Wi-Fi:");
+  lv_obj_set_width(label_l1, W - margin - qrSmall - gap - t1X);
+  y = 90;
+#endif
 
   {
     lv_obj_t* lblSsidKey = lv_label_create(settings_screen);
@@ -171,7 +176,12 @@ lv_obj_set_style_blend_mode(label_title, LV_BLEND_MODE_NORMAL, LV_PART_MAIN);
 
   // Малый QR открывает HTTP-адрес портала; подписи располагаются слева от него.
   const int qr2X = W - margin - qrSmall;
-  const int qr2Y = H - margin - qrSmall;
+  const int qr2Y =
+#if defined(BOARD_TDISPLAY_S3)
+      qr1Y;
+#else
+      H - margin - qrSmall;
+#endif
 
   qr_url = lv_qrcode_create(settings_screen);
 lv_qrcode_set_size(qr_url, qrSmall);
@@ -207,14 +217,14 @@ lv_qrcode_set_quiet_zone(qr_url, true);
 #if defined(BOARD_TDISPLAY_S3)
 
   constexpr int lineStep = 18;
-  const int textTop = H - margin - 2 * lineStep;
-  lv_label_set_text(label_l2a, "2) Откройте адрес:");
+  const int textTop = 48;
+  lv_label_set_text(label_l2a, "2) В браузере:");
   lv_obj_add_flag(label_l2b, LV_OBJ_FLAG_HIDDEN);
   lv_obj_t* lines[] = {label_l2a, label_url};
   for (int i = 0; i < 2; ++i) {
     lv_obj_set_align(lines[i], LV_ALIGN_TOP_LEFT);
-    lv_obj_set_pos(lines[i], margin, textTop + i * lineStep);
-    lv_obj_set_width(lines[i], qr2X - gap - margin);
+    lv_obj_set_pos(lines[i], t1X, textTop + i * lineStep);
+    lv_obj_set_width(lines[i], qr2X - gap - t1X);
     lv_obj_set_style_text_align(lines[i], LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_label_set_long_mode(lines[i], LV_LABEL_LONG_CLIP);
   }
@@ -289,7 +299,11 @@ void ui_settings_update_connection(const char* ssid, const char* pass, const cha
            "WIFI:T:WPA;S:%s;P:%s;;",
            ssidEsc, passEsc);
 
+#if defined(BOARD_TDISPLAY_S3)
+  set_label_text_safe(label_url, std::strncmp(urlPayload, "http://", 7) == 0 ? urlPayload + 7 : urlPayload);
+#else
   set_label_text_safe(label_url, urlPayload);
+#endif
 
   update_qr_if_changed(qr_wifi, wifiPayload, lastWifiPayload, sizeof(lastWifiPayload));
   update_qr_if_changed(qr_url,  urlPayload,  lastUrlPayload,  sizeof(lastUrlPayload));
