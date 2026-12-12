@@ -546,6 +546,11 @@ static void tickTimeResync() {
 
 static void tickPortal() {
 
+#if defined(BOARD_TDISPLAY_S3)
+  portal.setRestartAllowed(!btnBoot.pressing());
+#elif defined(BOARD_M5STACK)
+  portal.setRestartAllowed(!gfx::Display::instance().settings_button_pressed());
+#endif
   if (settingsUpdateRequested && !portal.firmwareStatus().checkingVersion) {
     settingsUpdateRequested = false;
     g_rebootRequested = false;

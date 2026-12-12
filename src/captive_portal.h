@@ -17,6 +17,7 @@ public:
   bool active() const { return _active; }
 
   void tick();
+  void setRestartAllowed(bool allowed) { _restartAllowed = allowed; }
   void scheduleRestart() {
     if (_ota.busy()) return;
     _restartPending = true; _restartAt = millis(); _restartDelay = 150;
@@ -36,6 +37,7 @@ public:
 private:
   bool _active = false;
   bool _restartPending = false;
+  bool _restartAllowed = true;
   uint32_t _restartAt = 0;
   uint32_t _restartDelay = 150;
   FirmwareUpdate _ota;

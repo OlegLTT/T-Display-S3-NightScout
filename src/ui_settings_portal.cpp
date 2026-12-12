@@ -23,7 +23,13 @@ void ui_settings_update_from_portal(const CaptivePortal& portal) {
         std::snprintf(progress, sizeof(progress), "Загрузка: %u%%. Не отключайте питание.",
                       unsigned(status.total ? status.received * 100 / status.total : 0));
         hint = progress;
-    } else if (status.state == State::Ready) hint = "Обновление проверено. Перезапуск...";
+    } else if (status.state == State::Ready) {
+#if defined(BOARD_M5CORE_S3)
+        hint = "Обновление проверено. Перезапуск...";
+#else
+        hint = "Отпустите кнопку для перезапуска";
+#endif
+    }
     else if (status.state == State::Current && !status.newVersion[0]) hint = "Установлена последняя версия";
     else if (status.state == State::Error) {
         std::snprintf(progress, sizeof(progress), "Ошибка. %s", hint);

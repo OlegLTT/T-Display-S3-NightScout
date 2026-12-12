@@ -1083,7 +1083,7 @@ void CaptivePortal::tick() {
   if (_ota.ready() && !_restartPending) {
     _restartPending = true; _restartAt = millis(); _restartDelay = 2000;
   }
-  if (_restartPending && (!_ota.busy() || _ota.ready())
+  if (_restartPending && _restartAllowed && (!_ota.busy() || _ota.ready())
       && uint32_t(millis()-_restartAt)>=_restartDelay) ESP.restart();
   if (!_active) return;
   _dns.processNextRequest();
