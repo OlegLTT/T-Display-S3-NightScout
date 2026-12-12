@@ -3,6 +3,7 @@
 #include "ui_clock.h"
 #include "ui_layout.h"
 #include "ui_firmware_notice.h"
+#include "ui_navigation.h"
 #include "fonts.h"
 #include <Arduino.h>
 
@@ -167,6 +168,7 @@ lv_obj_t* ui_clock_create() {
   lv_label_set_text(lbl_wd, "");
   lv_obj_align(lbl_wd, LV_ALIGN_BOTTOM_RIGHT, 0, -2);
 
+  ui_navigation::attach(g_scr_clock);
   lbl_update = ui_firmware_notice::create(g_scr_clock, true);
   g_cache.reset();
   return g_scr_clock;

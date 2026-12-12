@@ -6,6 +6,34 @@
 #include <cstdio>
 #include <cstring>
 
+namespace {
+struct AlarmWidgets {
+    lv_obj_t* screen = nullptr;
+    lv_obj_t* bar = nullptr;
+    lv_obj_t* button = nullptr;
+    lv_obj_t* label = nullptr;
+    lv_obj_t* timer = nullptr;
+    lv_obj_t* slash = nullptr;
+};
+AlarmWidgets alarm_views[2]; // Main screen and clock; both remain alive during transitions.
+struct IndicatorState {
+    bool enabled = false, valid = false, sounding = false, available = true, critical = false;
+    uint32_t remaining = 0;
+} indicator_state;
+
+AlarmWidgets* register_screen(lv_obj_t* screen) {
+    if (!screen) return nullptr;
+    for (auto& view : alarm_views) if (view.screen == screen) return nullptr;
+    for (auto& view : alarm_views) if (!view.screen) { view.screen = screen; return &view; }
+    return nullptr;
+}
+void remember_status(bool enabled, bool valid, bool sounding, bool available, uint32_t remaining, bool critical) {
+    indicator_state.enabled = enabled; indicator_state.valid = valid;
+    indicator_state.sounding = sounding; indicator_state.available = available;
+    indicator_state.remaining = remaining; indicator_state.critical = critical;
+}
+}
+
 #if defined(BOARD_USES_M5UNIFIED)
 namespace ui_navigation {
 namespace {
@@ -13,11 +41,6 @@ constexpr int32_t swipe_threshold = app_constants::swipe_threshold_px;
 constexpr uint32_t alarm_background = 0x101010;
 
 Callback on_action = nullptr;
-lv_obj_t* reserved_bar = nullptr;
-lv_obj_t* alarm_button = nullptr;
-lv_obj_t* alarm_label = nullptr;
-lv_obj_t* alarm_timer = nullptr;
-lv_obj_t* alarm_slash = nullptr;
 bool snooze_pending = false;
 bool alarm_sounding = false;
 bool alarm_touch_pending = false;
@@ -36,7 +59,10 @@ void queue(Action action) {
     action_pending = true;
 }
 
-void align_alarm_status(bool paused) {
+void align_alarm_status(const AlarmWidgets& view, bool paused) {
+    auto* alarm_button = view.button;
+    auto* alarm_label = view.label;
+    auto* alarm_timer = view.timer;
     // Размер цифр как у дельты; значок и таймер центрируются вместе.
     lv_obj_update_layout(alarm_button);
     const int timer_width = paused ? lv_obj_get_width(alarm_timer) : 0;
@@ -45,23 +71,22 @@ void align_alarm_status(bool paused) {
 }
 }
 
-void init(Callback callback) {
-    on_action = callback;
-    tracking = false;
-    action_pending = false;
-    pointer_down = false;
-    touch_consumed = false;
-    alarm_touch_pending = false;
-    snooze_pending = false;
-    current_mode = -1;
-
+void attach(lv_obj_t* screen) {
+    auto* view = register_screen(screen);
+    if (!view) return;
+    auto& reserved_bar = view->bar;
+    auto& alarm_button = view->button;
+    auto& alarm_label = view->label;
+    auto& alarm_timer = view->timer;
+    auto& alarm_slash = view->slash;
     if (!reserved_bar) {
-        reserved_bar = lv_obj_create(lv_layer_top());
+        reserved_bar = lv_obj_create(screen);
         lv_obj_remove_style_all(reserved_bar);
         lv_obj_remove_flag(reserved_bar, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_remove_flag(reserved_bar, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_size(reserved_bar, lv_pct(100), ui_layout::reserved_bottom_height);
-        lv_obj_align(reserved_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+        // Content reserves 44 px of bottom padding; place the bar inside that space.
+        lv_obj_align(reserved_bar, LV_ALIGN_BOTTOM_MID, 0, lv_obj_get_style_pad_bottom(screen, LV_PART_MAIN));
         lv_obj_set_style_bg_color(reserved_bar, lv_color_hex(alarm_background), 0);
         lv_obj_set_style_bg_opa(reserved_bar, LV_OPA_COVER, 0);
 
@@ -96,44 +121,63 @@ void init(Callback callback) {
             lv_obj_set_style_transform_scale_y(label, scale, 0);
             lv_obj_remove_flag(label, LV_OBJ_FLAG_CLICKABLE);
         }
-        set_alarm_status(false, false, false, true, 0, 0);
+        const auto state = indicator_state;
+        set_alarm_status(state.enabled, state.valid, state.sounding, state.available, state.remaining, 0, false, state.critical);
     }
+}
+
+void init(Callback callback) {
+    on_action = callback;
+    tracking = false;
+    action_pending = false;
+    pointer_down = false;
+    touch_consumed = false;
+    alarm_touch_pending = false;
+    snooze_pending = false;
+    current_mode = -1;
     update(false, false);
 }
 
 void set_alarm_status(bool enabled, bool valid, bool sounding, bool audio_available,
                       uint32_t remaining_seconds, uint16_t, bool, bool critical) {
     alarm_sounding = enabled && sounding && remaining_seconds == 0;
-    if (!alarm_button) return;
-    if (enabled) lv_obj_remove_flag(alarm_button, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(alarm_button, LV_OBJ_FLAG_HIDDEN);
-    const bool paused = enabled && audio_available && remaining_seconds;
-    const char* symbol = LV_SYMBOL_MUTE;
-    uint32_t color = 0x999999;
-    if (enabled && !audio_available) {
-        symbol = LV_SYMBOL_WARNING;
-        color = 0xFF0000;
-    } else if (paused) {
-        color = 0xFF0000;
-    } else if (enabled) {
-        symbol = LV_SYMBOL_VOLUME_MAX;
-        color = sounding ? (critical ? 0xFF0000 : 0xFFD166) : valid ? 0x00FF00 : 0x999999;
+    remember_status(enabled, valid, sounding, audio_available, remaining_seconds, critical);
+    for (const auto& view : alarm_views) {
+        auto* alarm_button = view.button;
+        auto* alarm_label = view.label;
+        auto* alarm_timer = view.timer;
+        auto* alarm_slash = view.slash;
+        if (!alarm_button) continue;
+        if (enabled) lv_obj_remove_flag(alarm_button, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(alarm_button, LV_OBJ_FLAG_HIDDEN);
+        const bool paused = enabled && audio_available && remaining_seconds;
+        const char* symbol = LV_SYMBOL_MUTE;
+        uint32_t color = 0x999999;
+        if (enabled && !audio_available) {
+            symbol = LV_SYMBOL_WARNING;
+            color = 0xFF0000;
+        } else if (paused) {
+            color = 0xFF0000;
+        } else if (enabled) {
+            symbol = LV_SYMBOL_VOLUME_MAX;
+            color = sounding ? (critical ? 0xFF0000 : 0xFFD166) : valid ? 0x00FF00 : 0x999999;
+        }
+        if (std::strcmp(lv_label_get_text(alarm_label), symbol) != 0)
+            lv_label_set_text(alarm_label, symbol);
+        lv_obj_set_style_text_color(alarm_label, lv_color_hex(color), 0);
+        lv_obj_set_style_text_color(alarm_timer, lv_color_hex(color), 0);
+        if (paused) lv_obj_remove_flag(alarm_slash, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(alarm_slash, LV_OBJ_FLAG_HIDDEN);
+        char countdown[16] = {};
+        // Неполная минута округляется вверх, чтобы до окончания паузы не показывать ноль.
+        if (paused) std::snprintf(countdown, sizeof(countdown), "%lu",
+            (unsigned long)(remaining_seconds / 60 + (remaining_seconds % 60 != 0)));
+        if (std::strcmp(lv_label_get_text(alarm_timer), countdown) != 0)
+            lv_label_set_text(alarm_timer, countdown);
+        align_alarm_status(view, paused);
+        if (enabled && audio_available) lv_obj_remove_state(alarm_button, LV_STATE_DISABLED);
+        else lv_obj_add_state(alarm_button, LV_STATE_DISABLED);
     }
-    if (std::strcmp(lv_label_get_text(alarm_label), symbol) != 0)
-        lv_label_set_text(alarm_label, symbol);
-    lv_obj_set_style_text_color(alarm_label, lv_color_hex(color), 0);
-    lv_obj_set_style_text_color(alarm_timer, lv_color_hex(color), 0);
-    if (paused) lv_obj_remove_flag(alarm_slash, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(alarm_slash, LV_OBJ_FLAG_HIDDEN);
-    char countdown[16] = {};
-    // Неполная минута округляется вверх, чтобы до окончания паузы не показывать ноль.
-    if (paused) std::snprintf(countdown, sizeof(countdown), "%lu",
-        (unsigned long)(remaining_seconds / 60 + (remaining_seconds % 60 != 0)));
-    if (std::strcmp(lv_label_get_text(alarm_timer), countdown) != 0)
-        lv_label_set_text(alarm_timer, countdown);
-    align_alarm_status(paused);
-    if (enabled && audio_available) lv_obj_remove_state(alarm_button, LV_STATE_DISABLED);
-    else lv_obj_add_state(alarm_button, LV_STATE_DISABLED);
 }
 
 void update(bool logs_active, bool portal_active) {
@@ -144,10 +188,6 @@ void update(bool logs_active, bool portal_active) {
     tracking = false;
     action_pending = false;
     snooze_pending = false;
-    if (reserved_bar) {
-        if (mode == 0) lv_obj_remove_flag(reserved_bar, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(reserved_bar, LV_OBJ_FLAG_HIDDEN);
-    }
 
 }
 
@@ -217,17 +257,9 @@ void poll() {
 #elif defined(BOARD_TDISPLAY_S3)
 namespace ui_navigation {
 namespace {
-lv_obj_t* alarm_label = nullptr;
-lv_obj_t* alarm_timer = nullptr;
-lv_obj_t* alarm_slash = nullptr;
-bool alarm_enabled = false;
-
-// На экранах журнала и настроек индикатор тревоги скрыт.
-bool screen_hides_alarm = true;
-
 // Высота цифр как у дельты главного экрана; ширина вписывается в левую полосу.
-void set_timer_text(const char* text, lv_color_t color) {
-    lv_obj_t* label = alarm_timer;
+void set_timer_text(const AlarmWidgets& view, const char* text, lv_color_t color) {
+    lv_obj_t* label = view.timer;
     if (std::strcmp(lv_label_get_text(label), text) != 0) {
         lv_label_set_text(label, text);
         if (text[0]) {
@@ -240,8 +272,13 @@ void set_timer_text(const char* text, lv_color_t color) {
     lv_obj_align(label, LV_ALIGN_CENTER, 24 - ui_layout::content_width() / 2, 22);
 }
 }
-void init(Callback) {
-    alarm_label = lv_label_create(lv_layer_top());
+void attach(lv_obj_t* screen) {
+    auto* view = register_screen(screen);
+    if (!view) return;
+    auto& alarm_label = view->label;
+    auto& alarm_timer = view->timer;
+    auto& alarm_slash = view->slash;
+    alarm_label = lv_label_create(screen);
     lv_obj_set_style_text_font(alarm_label, &lv_font_montserrat_24, 0);
     lv_obj_set_style_transform_pivot_x(alarm_label, lv_pct(50), 0);
     lv_obj_set_style_transform_pivot_y(alarm_label, lv_pct(50), 0);
@@ -257,55 +294,58 @@ void init(Callback) {
     lv_obj_set_style_line_width(alarm_slash, 2, 0);
     lv_obj_set_style_line_color(alarm_slash, lv_color_hex(0xFF0000), 0);
     lv_obj_remove_flag(alarm_slash, LV_OBJ_FLAG_CLICKABLE);
-    alarm_timer = lv_label_create(lv_layer_top());
+    alarm_timer = lv_label_create(screen);
     lv_obj_set_style_text_font(alarm_timer, &volkswagen_medium_36, 0);
     lv_obj_set_style_text_align(alarm_timer, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_transform_pivot_x(alarm_timer, lv_pct(50), 0);
     lv_obj_set_style_transform_pivot_y(alarm_timer, lv_pct(50), 0);
     lv_obj_remove_flag(alarm_timer, LV_OBJ_FLAG_CLICKABLE);
-    set_alarm_status(false, false, false, true, 0, 0);
+    const auto state = indicator_state;
+    set_alarm_status(state.enabled, state.valid, state.sounding, state.available, state.remaining, 0, false, state.critical);
 }
-void update(bool logs_active, bool portal_active) {
-    screen_hides_alarm = logs_active || portal_active;
-    if (!alarm_label) return;
-    lv_obj_t* labels[] = {alarm_label, alarm_timer};
-    for (lv_obj_t* label : labels) {
-        if (screen_hides_alarm || !alarm_enabled) lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_remove_flag(label, LV_OBJ_FLAG_HIDDEN);
-    }
-}
+void init(Callback) {}
+void update(bool, bool) {}
 void set_alarm_status(bool enabled, bool valid, bool sounding, bool available,
                       uint32_t remaining, uint16_t, bool, bool critical) {
-    alarm_enabled = enabled;
-    if (!alarm_label) return;
-    update(screen_hides_alarm, false);
-    const bool paused = enabled && available && remaining;
-    char text[32];
-    uint32_t color = 0x999999;
-    if (!enabled) std::snprintf(text, sizeof(text), LV_SYMBOL_MUTE);
-    else if (!available) {
-        std::snprintf(text, sizeof(text), LV_SYMBOL_WARNING);
-        color = 0xFF0000;
-    } else if (remaining) {
-        std::snprintf(text, sizeof(text), LV_SYMBOL_MUTE);
-        color = 0xFF0000;
-    } else {
-        std::snprintf(text, sizeof(text), LV_SYMBOL_VOLUME_MAX);
-        color = sounding ? (critical ? 0xFF0000 : 0xFFD166) : valid ? 0x00FF00 : 0x999999;
-    }
+    remember_status(enabled, valid, sounding, available, remaining, critical);
+    for (const auto& view : alarm_views) {
+        auto* alarm_label = view.label;
+        auto* alarm_timer = view.timer;
+        auto* alarm_slash = view.slash;
+        if (!alarm_label) continue;
+        lv_obj_t* labels[] = {alarm_label, alarm_timer};
+        for (auto* label : labels) {
+            if (enabled) lv_obj_remove_flag(label, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+        }
+        const bool paused = enabled && available && remaining;
+        char text[32];
+        uint32_t color = 0x999999;
+        if (!enabled) std::snprintf(text, sizeof(text), LV_SYMBOL_MUTE);
+        else if (!available) {
+            std::snprintf(text, sizeof(text), LV_SYMBOL_WARNING);
+            color = 0xFF0000;
+        } else if (remaining) {
+            std::snprintf(text, sizeof(text), LV_SYMBOL_MUTE);
+            color = 0xFF0000;
+        } else {
+            std::snprintf(text, sizeof(text), LV_SYMBOL_VOLUME_MAX);
+            color = sounding ? (critical ? 0xFF0000 : 0xFFD166) : valid ? 0x00FF00 : 0x999999;
+        }
 
-    // Перечёркнутый значок появляется сразу при локальной или принятой по LAN паузе.
-    if (paused) lv_obj_remove_flag(alarm_slash, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(alarm_slash, LV_OBJ_FLAG_HIDDEN);
-    if (std::strcmp(lv_label_get_text(alarm_label), text) != 0) lv_label_set_text(alarm_label, text);
-    lv_obj_set_style_text_color(alarm_label, lv_color_hex(color), 0);
-    // При паузе значок и оставшиеся минуты расположены друг над другом.
-    lv_obj_align(alarm_label, LV_ALIGN_LEFT_MID, 1, paused ? -20 : 0);
-    char minutes[16] = {};
-    // Как на Core: только минуты, неполная минута округляется вверх.
-    if (paused) std::snprintf(minutes, sizeof(minutes), "%lu",
-        (unsigned long)(remaining / 60 + (remaining % 60 != 0)));
-    set_timer_text(minutes, lv_color_hex(color));
+        // Перечёркнутый значок появляется сразу при локальной или принятой по LAN паузе.
+        if (paused) lv_obj_remove_flag(alarm_slash, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(alarm_slash, LV_OBJ_FLAG_HIDDEN);
+        if (std::strcmp(lv_label_get_text(alarm_label), text) != 0) lv_label_set_text(alarm_label, text);
+        lv_obj_set_style_text_color(alarm_label, lv_color_hex(color), 0);
+        // При паузе значок и оставшиеся минуты расположены друг над другом.
+        lv_obj_align(alarm_label, LV_ALIGN_LEFT_MID, 1, paused ? -20 : 0);
+        char minutes[16] = {};
+        // Как на Core: только минуты, неполная минута округляется вверх.
+        if (paused) std::snprintf(minutes, sizeof(minutes), "%lu",
+            (unsigned long)(remaining / 60 + (remaining % 60 != 0)));
+        set_timer_text(view, minutes, lv_color_hex(color));
+    }
 }
 bool feed_touch(bool, int16_t, int16_t) { return false; }
 void poll() {}

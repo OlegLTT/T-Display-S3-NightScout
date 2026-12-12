@@ -175,6 +175,94 @@ bool check_firmware_notice(lv_obj_t* screens[2], const char* output) {
     return true;
 }
 
+#if defined(BOARD_USES_M5UNIFIED)
+unsigned indicator_clicks;
+void record_indicator_click(ui_navigation::Action action) {
+    if (action == ui_navigation::Action::CycleAlarmSnooze) ++indicator_clicks;
+}
+#endif
+
+bool check_alarm_animation(lv_obj_t* screens[2], const char* output) {
+    NightscoutData data;
+    data.ok = true; data.sgv_mmol = 4.6f; data.delta_mmol = -0.2f;
+    data.iob = 9.77f; data.cob = 40; data.batteryPct = 78;
+    data.update_time_ms = uint64_t(std::time(nullptr) - 120) * 1000;
+    const float bounds[] = {3.5f, 4.5f, 7.5f, 9.5f};
+    std::memcpy(data.sgvBounds, bounds, sizeof(bounds));
+    std::strcpy(data.trend, "Flat");
+    main_update_full(data); clock_update_full(data);
+    ui_navigation::set_alarm_status(true, true, false, true, 300, 5);
+    if (find_label(lv_layer_top(), LV_SYMBOL_MUTE) || find_label(lv_layer_top(), "5")) return false;
+    lv_obj_t* items[2][3];
+    for (int i = 0; i < 2; ++i) {
+        items[i][0] = find_label(screens[i], LV_SYMBOL_MUTE);
+        items[i][1] = find_label(screens[i], "5");
+        if (!items[i][0] || !items[i][1]) return false;
+        items[i][2] = lv_obj_get_child(items[i][0], 0); // Red mute slash.
+        if (!items[i][2]) return false;
+        lv_obj_update_layout(screens[i]);
+#if defined(BOARD_USES_M5UNIFIED)
+        auto* bar = lv_obj_get_parent(lv_obj_get_parent(items[i][0]));
+        if (lv_obj_get_parent(bar) != screens[i] || lv_obj_get_y(bar) != 196
+            || lv_obj_get_height(bar) != 44) return false;
+#else
+        if (lv_obj_get_parent(items[i][0]) != screens[i]
+            || lv_obj_get_parent(items[i][1]) != screens[i]) return false;
+#endif
+    }
+    lv_screen_load(screens[0]); advance(300);
+    for (int direction = 0; direction < 2; ++direction) {
+        int relative_x[2][3], relative_y[2][3];
+        for (int i = 0; i < 2; ++i) {
+            lv_obj_update_layout(screens[i]);
+            lv_area_t screen_area; lv_obj_get_coords(screens[i], &screen_area);
+            for (int j = 0; j < 3; ++j) {
+                lv_area_t area; lv_obj_get_coords(items[i][j], &area);
+                relative_x[i][j] = area.x1 - screen_area.x1;
+                relative_y[i][j] = area.y1 - screen_area.y1;
+            }
+        }
+        lv_screen_load_anim(screens[1 - direction], direction ? LV_SCR_LOAD_ANIM_MOVE_RIGHT : LV_SCR_LOAD_ANIM_MOVE_LEFT,
+                            240, 0, false);
+        advance(100);
+        for (int i = 0; i < 2; ++i) {
+            lv_area_t screen_area; lv_obj_get_coords(screens[i], &screen_area);
+            if (screen_area.x1 == 0 || screen_area.x1 <= -320 || screen_area.x1 >= 320) return false;
+            for (int j = 0; j < 3; ++j) {
+                lv_area_t area; lv_obj_get_coords(items[i][j], &area);
+                if (area.x1 - screen_area.x1 != relative_x[i][j]
+                    || area.y1 - screen_area.y1 != relative_y[i][j]) return false;
+            }
+        }
+        // Both views receive the current countdown, including the outgoing screen.
+        ui_navigation::set_alarm_status(true, true, false, true, 65, 0);
+        if (!find_label(screens[0], "2") || !find_label(screens[1], "2")) return false;
+        advance(40);
+        if (output) {
+            char path[256];
+            std::snprintf(path, sizeof(path), "%s/alarm-slide-%d.ppm", output, direction);
+            screenshot(path);
+        }
+        advance(300);
+        if (lv_screen_active() != screens[1 - direction]) return false;
+    }
+#if defined(BOARD_USES_M5UNIFIED)
+    indicator_clicks = 0;
+    ui_navigation::init(record_indicator_click);
+    for (int i = 0; i < 2; ++i) {
+        lv_screen_load(screens[i]); advance(30);
+        lv_obj_send_event(lv_obj_get_parent(items[i][0]), LV_EVENT_CLICKED, nullptr);
+        ui_navigation::poll();
+        if (indicator_clicks != unsigned(i + 1)) return false;
+    }
+    ui_navigation::init(nullptr);
+#endif
+    lv_screen_load(screens[0]);
+    ui_navigation::set_alarm_status(true, true, false, true, 0, 0);
+    std::puts("PASS: per-screen speaker/timer/slash follow both slide animations; countdown and clicks stay synchronized");
+    return true;
+}
+
 #if defined(BOARD_M5CORE_S3)
 unsigned navigation_actions;
 ui_navigation::Action last_navigation_action;
@@ -269,10 +357,10 @@ int main(int argc, char** argv) {
         || lv_obj_get_style_pad_bottom(main_screen, LV_PART_MAIN) != 44
         || lv_obj_get_style_pad_bottom(clock_screen, LV_PART_MAIN) != 44) return 8;
     ui_navigation::set_alarm_status(true, true, false, true, 0, 0);
-    if (!find_label(lv_layer_top(), LV_SYMBOL_VOLUME_MAX)) return 9;
+    if (!find_label(main_screen, LV_SYMBOL_VOLUME_MAX) || !find_label(clock_screen, LV_SYMBOL_VOLUME_MAX)) return 9;
     ui_navigation::set_alarm_status(true, true, false, true, 300, 5);
-    if (!find_label(lv_layer_top(), LV_SYMBOL_MUTE)
-        || !find_label(lv_layer_top(), "5")) return 10;
+    if (!find_label(main_screen, LV_SYMBOL_MUTE) || !find_label(clock_screen, LV_SYMBOL_MUTE)
+        || !find_label(main_screen, "5") || !find_label(clock_screen, "5")) return 10;
     lv_screen_load(main_screen);
     const uint32_t pauses[] = {300, 7200, 1};
     for (uint32_t seconds : pauses) {
@@ -291,6 +379,7 @@ int main(int argc, char** argv) {
     if (!check_alarm_touch()) return 11;
 #endif
     lv_obj_t* screens[] = {main_screen, clock_screen};
+    if (!check_alarm_animation(screens, argc > 1 ? argv[1] : nullptr)) return 13;
     if (!check_delta_colors(screens, argc > 1 ? argv[1] : nullptr)) return 7;
     if (!check_firmware_notice(screens, argc > 1 ? argv[1] : nullptr)) return 12;
     main_set_update_available(true);

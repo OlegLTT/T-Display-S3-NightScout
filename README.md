@@ -18,7 +18,7 @@
 **[Установить через браузер](https://olegltt.github.io/T-Display-S3-NightScout/)** — Chrome или Edge на компьютере.
 
 Готовые прошивки для всех трёх плат и инструкция по обновлению:
-[релиз v1.1.1](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.1).
+[релиз v1.1.2](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.2).
 
 [Установка и обновление](#установка-и-обновление) ·
 [Обновление по Wi-Fi](#обновление-по-wi-fi-ota) ·
@@ -66,7 +66,7 @@
 После установки потребуется заново указать Wi-Fi и Nightscout.
 
 Для **обновления с сохранением настроек** скачайте архив своей платы из
-[релиза v1.1.1](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.1)
+[релиза v1.1.2](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.2)
 и следуйте разделу об обновлении в приложенной инструкции `INSTALL-RU.md`.
 В архиве есть отдельное приложение `firmware.bin` для совместимой уже установленной прошивки.
 
@@ -488,7 +488,7 @@ pio run -e m5stack -t upload
 Приложение `firmware.bin` записывается по адресу `0x10000` при совместимой
 разметке Flash. Полный образ `firmware-full.bin` записывается по адресу `0x0`
 и очищает настройки. Команды для ESP32 и ESP32-S3 приведены в `INSTALL-RU.md`
-в [релизе v1.1.1](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.1).
+в [релизе v1.1.2](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.2).
 
 Для CoreS3 / SE задано `board_build.arduino.memory_type = qio_qspi`.
 Если подключено несколько плат, укажите порт, например `--upload-port COM5`.
@@ -526,7 +526,8 @@ pio device monitor -b 115200
 | [src/alarm_state.h](src/alarm_state.h), [src/nightscout_alarm_state.h](src/nightscout_alarm_state.h) | Тревоги, возраст данных и Snooze |
 | [src/snooze_lan.cpp](src/snooze_lan.cpp), [src/snooze_protocol.h](src/snooze_protocol.h) | Обмен Snooze и запросами обновления Nightscout по LAN |
 | [src/alarm_sound.h](src/alarm_sound.h) | Общие звуковые шаблоны 3/2/1 для всех плат |
-| [src/firmware_update.cpp](src/firmware_update.cpp), [src/ota_image.h](src/ota_image.h) | Оба способа OTA, проверка модели и целостности приложения |
+| [src/firmware_update.cpp](src/firmware_update.cpp), [src/ota_check.h](src/ota_check.h), [src/ota_image.h](src/ota_image.h) | Оба способа OTA, фоновая проверка версии, проверка модели и целостности приложения |
+| [src/ui_firmware_notice.h](src/ui_firmware_notice.h) | Общая надпись о новой прошивке на основном экране и часах |
 | [src/glucose_delta.h](src/glucose_delta.h) | Округление дельты и цветовые пороги |
 | [src/backlight.cpp](src/backlight.cpp), [src/buzzer.cpp](src/buzzer.cpp) | Яркость и внешний зуммер |
 | [src/gfx](src/gfx), `src/ui_*`, [src/trend_arrows.h](src/trend_arrows.h) | Драйверы плат, интерфейс и стрелки |
@@ -540,6 +541,9 @@ pio device monitor -b 115200
 
 На Core значок и таймер расположены по центру нижней полосы высотой 44 пикселя;
 цифры таймера того же размера, что и дельта. На всех платах показаны только минуты с округлением вверх.
+Значок, перечёркивание и таймер принадлежат основному экрану и экрану часов:
+при анимации они перемещаются вместе со своим экраном. Обе копии получают
+одинаковое состояние звука и оставшееся время паузы.
 
 ### Данные Nightscout
 
@@ -746,7 +750,7 @@ node --experimental-vm-modules test/test_web_installer.js
 `m5stack` после фиксации исходников прошивки в Git:
 
 ```powershell
-python scripts/package_m5stack_web.py --version 1.1.1
+python scripts/package_m5stack_web.py --version 1.1.2
 ```
 
 Скрипт проверяет ESP32, параметры Flash, раздел приложения и соответствие ELF,

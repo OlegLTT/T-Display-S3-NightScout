@@ -4,6 +4,7 @@
 #include "ui_ns_view.h"
 #include "ui_ns_cache.h"
 #include "ui_firmware_notice.h"
+#include "ui_navigation.h"
 #include "trend_arrows.h"
 #include "fonts.h"
 #include <Arduino.h>
@@ -159,6 +160,7 @@ lv_obj_t *ui_main_create() {
     lv_label_set_text(label_time, "--:--");
     lv_obj_align(label_time, LV_ALIGN_TOP_MID, 0, 0);
 
+    ui_navigation::attach(main_screen);
     label_update = ui_firmware_notice::create(main_screen);
     return main_screen;
 }
