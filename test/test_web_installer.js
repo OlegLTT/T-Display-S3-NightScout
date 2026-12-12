@@ -30,7 +30,9 @@ for (const [board, family] of Object.entries(expected)) {
   assert.equal(bytes.readUInt16LE(bootOffset + 12), family === 'ESP32' ? 0 : 9);
   assert.equal(bytes.readUInt16LE(0x10000 + 12), family === 'ESP32' ? 0 : 9);
   fixtures[board] = { manifest, bytes };
-  const ota=JSON.parse(fs.readFileSync(path.join(root,'ota',`${board}.json`),'utf8'));
+  const otaText=fs.readFileSync(path.join(root,'ota',`${board}.json`),'utf8');
+  assert(otaText.startsWith('{') && otaText.endsWith('}'),'Keep feeds readable by the v1.1.0 GSON parser');
+  const ota=JSON.parse(otaText);
   assert.equal(ota.schema,1);
   assert.equal(ota.board,board);
   assert.equal(ota.version,manifest.version);

@@ -70,7 +70,8 @@ def main():
             shutil.copyfile(ROOT / '.pio/build' / BOARDS[board][0] / 'firmware.bin', target)
             directory = ROOT / 'docs/ota'
             directory.mkdir(exist_ok=True)
-            (directory / f'{board}.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+            # v1.1.0 uses a strict GSON container parser: keep '{' / '}' at the exact edges.
+            (directory / f'{board}.json').write_text(json.dumps(manifest, separators=(',', ':')), encoding='utf-8')
         print(f'PASS OTA: {board}, {manifest["size"]} bytes, SHA-256 {manifest["sha256"]}')
 
 
