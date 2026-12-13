@@ -3,6 +3,7 @@
 #include "ota_board.h"
 #include "ota_ca.h"
 #include "ota_manifest.h"
+#include "ota_tls_client.h"
 #include "network_gate.h"
 #include "logs.h"
 #include <HTTPClient.h>
@@ -32,9 +33,30 @@ void configure(HTTPClient& http) {
     http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     http.setUserAgent("NightscoutMonitor-OTA");
 }
-void transportFailure(char* reason, size_t size, int http, int tls, const char* fallback) {
+void transportFailure(char* reason, size_t size, int http, int tls, const char* fallback, uint32_t flags) {
+    if (tls == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
+        const char* detail = flags & MBEDTLS_X509_BADCERT_CN_MISMATCH ? "имя сервера не совпало"
+            : flags & MBEDTLS_X509_BADCERT_EXPIRED ? "истёк срок сертификата"
+            : flags & MBEDTLS_X509_BADCERT_FUTURE ? "сертификат ещё не действует"
+            : flags & MBEDTLS_X509_BADCERT_EXT_KEY_USAGE ? "назначение сертификата не подходит"
+            : flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED ? "нет доверия к цепочке сертификатов"
+            : "сертификат сервера не прошёл проверку";
+        std::snprintf(reason, size, "TLS %d: %s. Флаги 0x%08lX.", tls, detail, (unsigned long)flags);
+        return;
+    }
     std::snprintf(reason, size, "HTTP %d / TLS %d: %s.", http, tls,
-                  tls == MBEDTLS_ERR_SSL_ALLOC_FAILED ? "недостаточно памяти для HTTPS" : fallback);
+                  tls == MBEDTLS_ERR_SSL_ALLOC_FAILED || tls == MBEDTLS_ERR_X509_ALLOC_FAILED
+                      ? "недостаточно памяти для HTTPS" : fallback);
+}
+void logCertificateFailure(const OtaTlsClient& client, int tls) {
+    if (tls != MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) return;
+    const time_t epoch = time(nullptr);
+    tm utc;
+    char date[32] = {};
+    if (gmtime_r(&epoch, &utc)) strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", &utc);
+    logs::logEf("[OTA] TLS flags=0x%08lX UTC=%s epoch=%lu", (unsigned long)client.verifyFlags, date, (unsigned long)epoch);
+    if (client.peerSubject[0]) logs::logEf("[OTA] Peer subject: %s", client.peerSubject);
+    if (client.peerIssuer[0]) logs::logEf("[OTA] Peer issuer: %s", client.peerIssuer);
 }
 }
 
@@ -230,7 +252,7 @@ bool FirmwareUpdate::readManifest(Manifest& manifest, char* reason, size_t reaso
     if (time(nullptr) <= app_constants::valid_epoch_seconds) {
         return fail("Дождитесь синхронизации часов с интернетом и повторите.");
     }
-    WiFiClientSecure connection;
+    OtaTlsClient connection;
     connection.setCACert(ota_github_ca);
     connection.setHandshakeTimeout(15);
     HTTPClient http;
@@ -248,7 +270,8 @@ bool FirmwareUpdate::readManifest(Manifest& manifest, char* reason, size_t reaso
         const int tls = connection.lastError(tlsText, sizeof(tlsText));
         logs::logEf("[OTA] Manifest HTTP=%d TLS=%d size=%d heap=%lu largest=%lu: %s", response, tls,
                     http.getSize(), (unsigned long)heapBefore, (unsigned long)largestBefore, tlsText);
-        if (response != 200) transportFailure(reason, reasonSize, response, tls, "нет ответа GitHub");
+        logCertificateFailure(connection, tls);
+        if (response != 200) transportFailure(reason, reasonSize, response, tls, "нет ответа GitHub", connection.verifyFlags);
         else std::snprintf(reason, reasonSize, "HTTP 200: размер описания %d Б.", http.getSize());
         http.end(); return false;
     }
@@ -307,7 +330,7 @@ void FirmwareUpdate::downloadGithub() {
     strlcpy(_sha256, manifest.sha256, sizeof(_sha256));
     strlcpy(_expectedVersion, manifest.version, sizeof(_expectedVersion));
     setState(State::Downloading, "Загрузка прошивки из GitHub… Не отключайте питание.");
-    WiFiClientSecure connection;
+    OtaTlsClient connection;
     connection.setCACert(ota_github_ca);
     connection.setHandshakeTimeout(15);
     HTTPClient http;
@@ -320,7 +343,8 @@ void FirmwareUpdate::downloadGithub() {
         const int tls = connection.lastError(tlsText, sizeof(tlsText));
         logs::logEf("[OTA] Firmware HTTP=%d TLS=%d size=%d expected=%lu: %s", response, tls,
                     http.getSize(), (unsigned long)manifest.size, tlsText);
-        if (response != 200) transportFailure(reason, sizeof(reason), response, tls, "не удалось получить файл прошивки");
+        logCertificateFailure(connection, tls);
+        if (response != 200) transportFailure(reason, sizeof(reason), response, tls, "не удалось получить файл прошивки", connection.verifyFlags);
         else std::snprintf(reason, sizeof(reason), "Размер файла %d, ожидалось %lu Б.", http.getSize(), (unsigned long)manifest.size);
         http.end(); abort(reason); return;
     }
