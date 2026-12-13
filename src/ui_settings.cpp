@@ -12,7 +12,12 @@
 static constexpr int margin = 6;
 static constexpr int gap    = 6;
 
-static constexpr int qrBig = 104, qrSmall = 64, footerHeight = 18;
+static constexpr int qrBig = 104, qrSmall = 64;
+#if defined(BOARD_TDISPLAY_S3)
+static constexpr int footerHeight = 0;
+#else
+static constexpr int footerHeight = 18;
+#endif
 
 static lv_obj_t* settings_screen = nullptr;
 
@@ -27,7 +32,9 @@ static lv_obj_t* label_pass  = nullptr;
 static lv_obj_t* label_l2a   = nullptr;
 static lv_obj_t* label_l2b   = nullptr;
 static lv_obj_t* label_url   = nullptr;
+#if !defined(BOARD_TDISPLAY_S3)
 static lv_obj_t* firmware_footer = nullptr;
+#endif
 static lv_obj_t* firmware_text = nullptr;
 
 static char lastWifiPayload[320] = {0};
@@ -130,11 +137,6 @@ lv_obj_set_style_blend_mode(label_title, LV_BLEND_MODE_NORMAL, LV_PART_MAIN);
 
   lv_label_set_text(label_l1, "1) Подключитесь к Wi-Fi:");
   y += 18;
-#if defined(BOARD_TDISPLAY_S3)
-  lv_label_set_text(label_l1, "1) Wi-Fi:");
-  lv_obj_set_width(label_l1, W - margin - qrSmall - gap - t1X);
-  y = 90;
-#endif
 
   {
     lv_obj_t* lblSsidKey = lv_label_create(settings_screen);
@@ -171,12 +173,7 @@ lv_obj_set_style_blend_mode(label_title, LV_BLEND_MODE_NORMAL, LV_PART_MAIN);
 
   // Малый QR открывает HTTP-адрес портала; подписи располагаются слева от него.
   const int qr2X = W - margin - qrSmall;
-  const int qr2Y =
-#if defined(BOARD_TDISPLAY_S3)
-      qr1Y;
-#else
-      H - margin - qrSmall;
-#endif
+  const int qr2Y = H - margin - qrSmall;
 
   qr_url = lv_qrcode_create(settings_screen);
 lv_qrcode_set_size(qr_url, qrSmall);
@@ -212,14 +209,14 @@ lv_qrcode_set_quiet_zone(qr_url, true);
 #if defined(BOARD_TDISPLAY_S3)
 
   constexpr int lineStep = 18;
-  const int textTop = 48;
-  lv_label_set_text(label_l2a, "2) В браузере:");
+  const int textTop = H - margin - 2 * lineStep;
+  lv_label_set_text(label_l2a, "2) Откройте в браузере:");
   lv_obj_add_flag(label_l2b, LV_OBJ_FLAG_HIDDEN);
   lv_obj_t* lines[] = {label_l2a, label_url};
   for (int i = 0; i < 2; ++i) {
     lv_obj_set_align(lines[i], LV_ALIGN_TOP_LEFT);
-    lv_obj_set_pos(lines[i], t1X, textTop + i * lineStep);
-    lv_obj_set_width(lines[i], qr2X - gap - t1X);
+    lv_obj_set_pos(lines[i], margin, textTop + i * lineStep);
+    lv_obj_set_width(lines[i], qr2X - gap - margin);
     lv_obj_set_style_text_align(lines[i], LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_label_set_long_mode(lines[i], LV_LABEL_LONG_CLIP);
   }
@@ -243,6 +240,9 @@ lv_qrcode_set_quiet_zone(qr_url, true);
   lv_qrcode_update(qr_wifi, "", 0);
   lv_qrcode_update(qr_url,  "", 0);
 
+#if defined(BOARD_TDISPLAY_S3)
+  firmware_text = lv_label_create(settings_screen);
+#else
   firmware_footer = lv_obj_create(settings_screen);
   lv_obj_remove_flag(firmware_footer, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_style_all(firmware_footer);
@@ -252,10 +252,17 @@ lv_qrcode_set_quiet_zone(qr_url, true);
   lv_obj_set_style_bg_color(firmware_footer, lv_color_hex(0x101820), 0);
   lv_obj_set_style_bg_opa(firmware_footer, LV_OPA_COVER, 0);
   firmware_text = lv_label_create(firmware_footer);
+#endif
   lv_obj_set_style_text_font(firmware_text, &corporate_s_w10_12, 0);
   lv_obj_set_style_text_color(firmware_text, lv_color_white(), 0);
+#if defined(BOARD_TDISPLAY_S3)
+  lv_obj_set_width(firmware_text, 70);
+  lv_obj_set_style_text_align(firmware_text, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_obj_align(firmware_text, LV_ALIGN_TOP_RIGHT, -margin, 4);
+#else
   lv_obj_set_pos(firmware_text, margin, 2);
   lv_obj_set_width(firmware_text, W - 2 * margin);
+#endif
   lv_label_set_long_mode(firmware_text, LV_LABEL_LONG_CLIP);
   lv_obj_remove_flag(firmware_text, LV_OBJ_FLAG_CLICKABLE);
   lv_label_set_text(firmware_text, "");
@@ -284,11 +291,7 @@ void ui_settings_update_connection(const char* ssid, const char* pass, const cha
            "WIFI:T:WPA;S:%s;P:%s;;",
            ssidEsc, passEsc);
 
-#if defined(BOARD_TDISPLAY_S3)
-  set_label_text_safe(label_url, std::strncmp(urlPayload, "http://", 7) == 0 ? urlPayload + 7 : urlPayload);
-#else
   set_label_text_safe(label_url, urlPayload);
-#endif
 
   update_qr_if_changed(qr_wifi, wifiPayload, lastWifiPayload, sizeof(lastWifiPayload));
   update_qr_if_changed(qr_url,  urlPayload,  lastUrlPayload,  sizeof(lastUrlPayload));

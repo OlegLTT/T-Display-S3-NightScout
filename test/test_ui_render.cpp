@@ -78,22 +78,49 @@ lv_obj_t* find_label(lv_obj_t* root, const char* text) {
 uint32_t rgb(lv_color_t color) { return lv_color_to_u32(color) & 0xFFFFFF; }
 bool check_settings_footer(lv_obj_t* screen, const char* output) {
     ui_settings_update_connection("NS-Monitior-Setup", "12345678", "http://192.168.4.1/");
+#if defined(BOARD_TDISPLAY_S3)
+    const char* text = "v1.1.7";
+#else
     const char* text = "Прошивка 1.1.6";
+#endif
     ui_settings_set_firmware_info(text);
     lv_screen_load(screen); advance(600);
     auto* label = find_label(screen, text);
     if (!label || rgb(lv_obj_get_style_text_color(label, LV_PART_MAIN)) != 0xFFFFFF) return false;
     auto* footer = lv_obj_get_parent(label);
+#if defined(BOARD_TDISPLAY_S3)
+    lv_area_t area;
+    lv_obj_get_coords(label, &area);
+    if (footer != screen || area.x2 != 313 || area.y1 != 4 || area.y2 >= 24) {
+        std::printf("Version bounds: %d,%d to %d,%d, parent is screen: %d\n",
+                    int(area.x1), int(area.y1), int(area.x2), int(area.y2), footer == screen);
+        return false;
+    }
+    if (!find_label(screen, "1) Подключитесь к Wi-Fi:")
+        || !find_label(screen, "2) Откройте в браузере:")
+        || !find_label(screen, "http://192.168.4.1/")) return false;
+    const int first_y = area.y1, last_y = area.y2 + 1;
+#else
     if (lv_obj_has_flag(footer, LV_OBJ_FLAG_CLICKABLE)
         || lv_obj_get_y(footer) + lv_obj_get_height(footer) != screen_height) return false;
+    const int first_y = lv_obj_get_y(footer), last_y = screen_height;
+#endif
     unsigned white_pixels = 0;
-    for (int y = lv_obj_get_y(footer); y < screen_height; ++y)
-        for (int x = 0; x < 320; ++x) if (framebuffer[y * 320 + x] == 0xFFFF) ++white_pixels;
-    if (white_pixels < 20 || lv_mem_test() != LV_RESULT_OK) return false;
+    for (int y = first_y; y < last_y; ++y)
+        for (int x = 0; x < 320; ++x) {
+            const uint16_t pixel = framebuffer[y * 320 + x];
+            // Count antialiased white glyph edges, excluding the red title.
+            if (((pixel >> 11) & 31) >= 20 && ((pixel >> 5) & 63) >= 40 && (pixel & 31) >= 20)
+                ++white_pixels;
+        }
+    if (white_pixels < 20 || lv_mem_test() != LV_RESULT_OK) {
+        std::printf("Version white pixels: %u\n", white_pixels);
+        return false;
+    }
     if (output) {
         char path[256]; std::snprintf(path, sizeof(path), "%s/settings-firmware.ppm", output); screenshot(path);
     }
-    std::puts("PASS: read-only firmware version footer at native dimensions");
+    std::puts("PASS: read-only firmware version at native dimensions");
     return true;
 }
 

@@ -160,6 +160,7 @@ def settings_screen(core=False):
         body += text(6, 196, "перейдите на", 14, "#ccff33")
         body += text(6, 214, "http://192.168.4.1/", 14, "#66ccff")
     else:
+        body += text(314, 14, "v1.1.7", 10, "#fff", anchor="end")
         body += text(238, 141, "2) Откройте в браузере:", 14, "#ccff33", anchor="end")
         body += text(238, 159, "http://192.168.4.1/", 14, "#66ccff", anchor="end")
     return body
