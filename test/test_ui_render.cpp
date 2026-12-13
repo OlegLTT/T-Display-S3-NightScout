@@ -76,44 +76,24 @@ lv_obj_t* find_label(lv_obj_t* root, const char* text) {
 }
 
 uint32_t rgb(lv_color_t color) { return lv_color_to_u32(color) & 0xFFFFFF; }
-unsigned settings_updates;
-void settings_update_callback() { ++settings_updates; }
 bool check_settings_footer(lv_obj_t* screen, const char* output) {
-    ui_settings_set_update_callback(settings_update_callback);
     ui_settings_update_connection("NS-Monitior-Setup", "12345678", "http://192.168.4.1/");
-#if defined(BOARD_M5CORE_S3)
-    const char* text = "Прошивка 1.1.4 / новая 1.1.5\nОбновить: нажмите здесь";
-#elif defined(BOARD_M5STACK)
-    const char* text = "Прошивка 1.1.4 / новая 1.1.5\nОбновить: держите кнопку 1 (A) 6 сек.";
-#else
-    const char* text = "Прошивка 1.1.4 / новая 1.1.5\nОбновить: держите BOOT 6 сек.";
-#endif
-    ui_settings_set_firmware_info(text, false);
+    const char* text = "Прошивка 1.1.6";
+    ui_settings_set_firmware_info(text);
     lv_screen_load(screen); advance(600);
     auto* label = find_label(screen, text);
     if (!label || rgb(lv_obj_get_style_text_color(label, LV_PART_MAIN)) != 0xFFFFFF) return false;
     auto* footer = lv_obj_get_parent(label);
-    if (lv_obj_get_y(footer) < 130 || lv_obj_get_y(footer) + lv_obj_get_height(footer) != screen_height) return false;
+    if (lv_obj_has_flag(footer, LV_OBJ_FLAG_CLICKABLE)
+        || lv_obj_get_y(footer) + lv_obj_get_height(footer) != screen_height) return false;
     unsigned white_pixels = 0;
     for (int y = lv_obj_get_y(footer); y < screen_height; ++y)
         for (int x = 0; x < 320; ++x) if (framebuffer[y * 320 + x] == 0xFFFF) ++white_pixels;
-    if (white_pixels < 20) return false; // Catch failed draw layers, not just label metadata.
-#if defined(BOARD_M5CORE_S3)
-    settings_updates = 0;
-    lv_obj_send_event(footer, LV_EVENT_CLICKED, nullptr);
-    if (settings_updates != 1) return false;
-    ui_settings_set_firmware_info(text, true);
-    lv_obj_send_event(footer, LV_EVENT_CLICKED, nullptr);
-    if (settings_updates != 1) return false;
-    ui_settings_set_firmware_info(text, false);
-#endif
+    if (white_pixels < 20 || lv_mem_test() != LV_RESULT_OK) return false;
     if (output) {
         char path[256]; std::snprintf(path, sizeof(path), "%s/settings-firmware.ppm", output); screenshot(path);
     }
-    ui_settings_set_firmware_info("Прошивка 1.1.4\nЗагрузка: 50%. Не отключайте питание.", true);
-    advance(300);
-    if (!lv_obj_has_state(footer, LV_STATE_DISABLED) || lv_mem_test() != LV_RESULT_OK) return false;
-    std::puts("PASS: settings firmware footer, native dimensions, update button and busy guard");
+    std::puts("PASS: read-only firmware version footer at native dimensions");
     return true;
 }
 
@@ -182,45 +162,6 @@ bool check_delta_colors(lv_obj_t* screens[2], const char* output) {
     return true;
 }
 
-bool check_firmware_notice(lv_obj_t* screens[2], const char* output) {
-    NightscoutData data;
-    data.ok = true; data.sgv_mmol = 4.6f; data.delta_mmol = -0.2f;
-    data.iob = 9.77f; data.cob = 40; data.batteryPct = 78;
-    data.update_time_ms = uint64_t(std::time(nullptr) - 120) * 1000;
-    const float bounds[] = {3.5f, 4.5f, 7.5f, 9.5f};
-    std::memcpy(data.sgvBounds, bounds, sizeof(bounds));
-    std::strcpy(data.trend, "Flat");
-    for (int index = 0; index < 2; ++index) {
-        auto* label = find_label(screens[index], "обновите прошивку");
-        if (!label || !lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) return false;
-        lv_screen_load(screens[index]);
-        if (index) { clock_set_update_available(true); clock_update_full(data); }
-        else { main_set_update_available(true); main_update_full(data); }
-        advance(600);
-        if (lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)
-            || rgb(lv_obj_get_style_text_color(label, LV_PART_MAIN)) != 0xFFFFFF) return false;
-        if (lv_display_get_horizontal_resolution(nullptr) != 320
-            || lv_display_get_vertical_resolution(nullptr) != screen_height) return false;
-        if (output) {
-            char path[256];
-            std::snprintf(path, sizeof(path), "%s/firmware-notice-%s.ppm", output, index ? "clock" : "main");
-            screenshot(path);
-            if (!index) {
-                data.sgv_mmol = 1.1f;
-                main_update_full(data); advance(600);
-                std::snprintf(path, sizeof(path), "%s/firmware-notice-low.ppm", output);
-                screenshot(path);
-                data.sgv_mmol = 4.6f;
-            }
-        }
-        if (index) clock_set_update_available(false);
-        else main_set_update_available(false);
-        if (!lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) return false;
-        if (lv_mem_test() != LV_RESULT_OK) return false;
-    }
-    std::puts("PASS: white update notice, hidden/current state, both screens and native display size");
-    return true;
-}
 
 bool check_server_glucose(lv_obj_t* screens[2]) {
     struct Example { float mgdl; double scaled; const char* server; const char* normalized; };
@@ -535,9 +476,6 @@ int main(int argc, char** argv) {
     if (!check_server_glucose(screens)) return 18;
     if (!check_alarm_animation(screens, argc > 1 ? argv[1] : nullptr)) return 13;
     if (!check_delta_colors(screens, argc > 1 ? argv[1] : nullptr)) return 7;
-    if (!check_firmware_notice(screens, argc > 1 ? argv[1] : nullptr)) return 12;
-    main_set_update_available(true);
-    clock_set_update_available(true);
     NightscoutData data;
     data.ok = true;
     data.iob = 1.25f;

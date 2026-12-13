@@ -3,7 +3,6 @@
 #include "ui_layout.h"
 #include "ui_ns_view.h"
 #include "ui_ns_cache.h"
-#include "ui_firmware_notice.h"
 #include "ui_navigation.h"
 #include "trend_arrows.h"
 #include "fonts.h"
@@ -27,15 +26,11 @@ static lv_obj_t *label_delta         = nullptr;
 static lv_obj_t *label_battery       = nullptr;
 static lv_obj_t *label_battery_level = nullptr;
 static lv_obj_t *label_age           = nullptr;
-static lv_obj_t *label_update        = nullptr;
 
 static lv_obj_t *main_screen = nullptr;
 
 static TrendArrows trend_arrows;
 
-void main_set_update_available(bool available) {
-  ui_firmware_notice::show(label_update, available);
-}
 
 // Текст и цвета обновляются через кеш; стрелки перестраиваются при изменении тренда.
 void main_update_full(const NightscoutData& ns) {
@@ -161,6 +156,6 @@ lv_obj_t *ui_main_create() {
     lv_obj_align(label_time, LV_ALIGN_TOP_MID, 0, 0);
 
     ui_navigation::attach(main_screen);
-    label_update = ui_firmware_notice::create(main_screen);
+
     return main_screen;
 }

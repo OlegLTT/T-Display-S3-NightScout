@@ -266,21 +266,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
     </div>
   </div>
 
-  <div class="card" id="otaCard" style="display:none">
-    <div style="font-size:16px; font-weight:650;">Обновление прошивки</div>
-    <p class="muted" id="otaVersion"></p>
-    <p id="otaNewVersion" style="font-weight:650" hidden></p>
-    <p class="muted">Сохранённые настройки остаются на устройстве. Изменения формы применяются кнопкой «Сохранить и выйти».</p>
-    <label for="otaFile">Файл firmware.bin для вашей платы</label>
-    <input id="otaFile" type="file" accept=".bin,application/octet-stream">
-    <div class="actions" style="margin-top:12px">
-      <button class="btn" id="otaUploadBtn" type="button" disabled>Загрузить firmware.bin</button>
-      <button class="btn btnDark" id="otaGithubBtn" type="button" disabled>Обновить из GitHub</button>
-    </div>
-    <p class="muted" id="otaHint">Для GitHub дисплею нужен доступ в интернет через домашний Wi-Fi.</p>
-    <progress id="otaProgress" max="100" value="0" hidden></progress>
-    <div id="otaMessage" class="msg" role="status" aria-live="polite"></div>
-  </div>
+
 
   <div class="card">
     <div class="actions">
@@ -318,91 +304,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
     alarmVolumeValue.textContent = alarmVolume.value + '%';
   });
   let soundAlarmSupported = false;
-  let otaInfo = null;
-  let otaToken = '';
-  let otaBusy = false;
-  const otaFile = document.getElementById('otaFile');
-  const otaProgress = document.getElementById('otaProgress');
-  const otaMessage = document.getElementById('otaMessage');
-  function lockOta(busy){
-    otaBusy = busy;
-    for (const id of ['saveExitBtn','exitNoSaveBtn','factoryBtn']) document.getElementById(id).disabled = busy;
-    otaFile.disabled = busy || !otaInfo?.available;
-    document.getElementById('otaUploadBtn').disabled = busy || !otaInfo?.available || !otaFile.files?.length;
-    document.getElementById('otaGithubBtn').disabled = busy || !otaInfo?.available;
-  }
-  function showOta(status){
-    if (status.version) {
-      const newVersion = document.getElementById('otaNewVersion');
-      newVersion.textContent = status.newVersion ? 'Доступна новая версия: ' + status.newVersion : '';
-      newVersion.hidden = !status.newVersion;
-    }
-    otaMessage.textContent = status.message || '';
-    otaMessage.className = 'msg ' + (status.state === 'error' ? 'err' : 'ok');
-    otaProgress.hidden = status.state === 'idle';
-    otaProgress.value = status.state === 'ready' ? 100 : Number(status.progress || 0);
-    lockOta(['uploading','checking','downloading','ready'].includes(status.state));
-  }
-  function otaError(error){
-    showOta({state:'error',message:error.message || String(error)});
-  }
-  async function otaResponse(response){
-    const text = await response.text();
-    let result;
-    try { result = JSON.parse(text); } catch (_) { throw new Error(text || 'Нет ответа от устройства.'); }
-    if (!response.ok) throw new Error(result.message || 'Обновление не выполнено.');
-    return result;
-  }
-  async function monitorOta(){
-    try {
-      const state = await otaResponse(await fetch('/ota/status', {cache:'no-store',headers:{'X-OTA-Token':otaToken}}));
-      showOta(state);
-      if (state.checkingVersion || ['uploading','checking','downloading'].includes(state.state)) setTimeout(monitorOta, 750);
-    } catch (error) { otaError(error); }
-  }
-  otaFile.addEventListener('change', ()=>lockOta(otaBusy));
-  document.getElementById('otaUploadBtn').addEventListener('click', async ()=>{
-    if (otaBusy) return;
-    const file = otaFile.files?.[0];
-    if (!file || !/\.bin$/i.test(file.name) || file.size < 384 || file.size > otaInfo.capacity) {
-      otaError(new Error('Выберите firmware.bin подходящего размера для своей платы.')); return;
-    }
-    showOta({state:'uploading',message:'Загрузка файла… Не отключайте питание.'});
-    try {
-      const result = await new Promise((resolve,reject)=>{
-        const request = new XMLHttpRequest();
-        request.open('POST','/ota/upload?size='+file.size);
-        request.setRequestHeader('X-OTA-Token',otaToken);
-        request.timeout = 300000;
-        request.upload.onprogress = event=>{
-          if (event.lengthComputable) otaProgress.value = Math.min(95,Math.floor(event.loaded * 95 / event.total));
-        };
-        request.onload = ()=>{
-          try {
-            let result;
-            try { result = JSON.parse(request.responseText); }
-            catch (_) { throw new Error(request.responseText || 'Нет ответа от устройства.'); }
-            if (request.status !== 200) throw new Error(result.message || 'Прошивка не установлена.');
-            resolve(result);
-          } catch (error) { reject(error); }
-        };
-        request.onerror = request.onabort = request.ontimeout = ()=>reject(new Error('Загрузка прервалась. Проверьте подключение к Wi-Fi устройства и повторите.'));
-        const form = new FormData();
-        form.append('firmware',file,file.name);
-        request.send(form);
-      });
-      showOta(result);
-    } catch (error) { otaError(error); }
-  });
-  document.getElementById('otaGithubBtn').addEventListener('click', async ()=>{
-    if (otaBusy || !otaInfo?.available) return;
-    showOta({state:'checking',message:'Проверка обновления из GitHub…'});
-    try {
-      const state = await otaResponse(await fetch('/ota/github', {method:'POST',cache:'no-store',headers:{'X-OTA-Token':otaToken}}));
-      showOta(state);
-      if (['checking','downloading'].includes(state.state)) await monitorOta();
-    } catch (error) { otaError(error); }
-  });
+
   const hostInp = document.getElementById('host');
   const tokenInp = document.getElementById('token');
   // Сеть хранит SSID, пароль, признаки сохранённого и изменённого пароля, а также идентификатор.
@@ -604,17 +506,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
     const r = await fetch('/cfg', {cache:'no-store'});
     if (!r.ok) throw new Error('Не удалось загрузить настройки');
     const j = await r.json();
-    otaInfo = j.ota || null;
-    otaToken = j.otaToken || '';
-    document.getElementById('otaCard').style.display = otaInfo ? '' : 'none';
-    if (otaInfo) {
-      document.getElementById('otaVersion').textContent = otaInfo.board + ' · версия ' + otaInfo.version;
-      document.getElementById('otaHint').textContent = otaInfo.available
-        ? 'Для GitHub дисплею нужен интернет через домашний Wi-Fi. Файл можно загрузить без интернета.'
-        : 'Для включения OTA один раз установите полный образ новой прошивки через USB.';
-      showOta(otaInfo);
-      if (otaInfo.checkingVersion || ['uploading','checking','downloading'].includes(otaInfo.state)) setTimeout(monitorOta, 750);
-    }
+
 
     hostInp.value = sanitizeHost(j.host || "");
     tokenInp.value = (j.token || "");
@@ -883,8 +775,6 @@ bool CaptivePortal::begin(LogBuffer* logs, SettingsStore* store, AppSettings* se
   WiFi.softAPConfig(_apIP, _apIP, IPAddress(255, 255, 255, 0));
 
   _apPass = genApPass();
-  for (unsigned i = 0; i < 4; ++i)
-    snprintf(_otaToken + i * 8, 9, "%08lx", (unsigned long)esp_random());
 
   bool apOk = WiFi.softAP(_apSsid.c_str(), _apPass.c_str());
   if (!apOk) {
@@ -967,14 +857,12 @@ bool CaptivePortal::begin(LogBuffer* logs, SettingsStore* store, AppSettings* se
   _srv.on("/save", HTTP_POST, [this, logReq, noCache] {
     logReq();
     noCache();
-    if (_ota.busy()) { _srv.send(409, "text/plain; charset=utf-8", "Обновление уже выполняется."); return; }
     handleSave();
   });
 
   _srv.on("/exit", HTTP_POST, [this, logReq, noCache] {
     logReq();
     noCache();
-    if (_ota.busy()) { _srv.send(409, "text/plain; charset=utf-8", "Дождитесь обновления."); return; }
     _srv.send(200, "text/plain; charset=utf-8", "OK");
     scheduleRestart();
   });
@@ -982,7 +870,6 @@ bool CaptivePortal::begin(LogBuffer* logs, SettingsStore* store, AppSettings* se
   _srv.on("/reboot", HTTP_POST, [this, logReq, noCache] {
     logReq();
     noCache();
-    if (_ota.busy()) { _srv.send(409, "text/plain; charset=utf-8", "Дождитесь обновления."); return; }
     _srv.send(200, "text/plain; charset=utf-8", "OK");
     scheduleRestart();
   });
@@ -1025,7 +912,6 @@ bool CaptivePortal::begin(LogBuffer* logs, SettingsStore* store, AppSettings* se
   _srv.on("/factory_reset", HTTP_POST, [this, logReq, noCache] {
     logReq();
     noCache();
-    if (_ota.busy()) { _srv.send(409, "text/plain; charset=utf-8", "Дождитесь обновления."); return; }
 
     if (!_store || !_settings) {
       _srv.send(500, "text/plain; charset=utf-8", "no store/settings");
@@ -1040,24 +926,6 @@ bool CaptivePortal::begin(LogBuffer* logs, SettingsStore* store, AppSettings* se
     }
   });
 
-  const char* otaHeaders[] = {"X-OTA-Token"};
-  _srv.collectHeaders(otaHeaders, 1);
-  _srv.on("/ota/status", HTTP_GET, [this, noCache] {
-    noCache();
-    if (!otaAuthorized()) return;
-    _srv.send(200, "application/json; charset=utf-8", otaStatusJson());
-  });
-  _srv.on("/ota/github", HTTP_POST, [this, noCache] {
-    noCache();
-    if (!otaAuthorized()) return;
-    if (_ota.busy() || _restartPending) { _srv.send(409, "text/plain; charset=utf-8", "Обновление или перезапуск уже выполняется."); return; }
-    if (_ota.checkingAvailability()) { _srv.send(409, "text/plain; charset=utf-8", "Проверяется версия прошивки. Повторите через несколько секунд."); return; }
-    if (!_ota.startGithub()) { _srv.send(503, "text/plain; charset=utf-8", _ota.status().message); return; }
-    _srv.send(202, "application/json; charset=utf-8", otaStatusJson());
-  });
-  _srv.on("/ota/upload", HTTP_POST, [this, noCache] {
-    noCache(); finishOtaUpload();
-  }, [this] { handleOtaUpload(); });
   _srv.begin();
   _active = true;
 
@@ -1080,10 +948,7 @@ void CaptivePortal::stop() {
 
 // Обслуживание DNS и HTTP должно регулярно вызываться из основного цикла.
 void CaptivePortal::tick() {
-  if (_ota.ready() && !_restartPending) {
-    _restartPending = true; _restartAt = millis(); _restartDelay = 2000;
-  }
-  if (_restartPending && _restartAllowed && (!_ota.busy() || _ota.ready())
+  if (_restartPending && _restartAllowed
       && uint32_t(millis()-_restartAt)>=_restartDelay) ESP.restart();
   if (!_active) return;
   _dns.processNextRequest();
@@ -1129,77 +994,9 @@ void CaptivePortal::handleCfg() {
 #else
   j += ",\"soundAlarmSupported\":false";
 #endif
-  j += ",\"ota\":" + otaStatusJson();
-  // Per-portal random nonce prevents a third-party page from starting an update.
-  j += ",\"otaToken\":\"" + String(_otaToken) + "\"";
   j += "}";
 
   _srv.send(200, "application/json; charset=utf-8", j);
-}
-
-bool CaptivePortal::otaAuthorized() {
-  if (ota_image::token(_otaToken, _srv.header("X-OTA-Token").c_str())) return true;
-  _srv.send(403, "text/plain; charset=utf-8", "Обновите страницу настроек и повторите.");
-  return false;
-}
-
-String CaptivePortal::otaStatusJson() const {
-  const auto status = _ota.status();
-  static const char* names[] = {"idle", "uploading", "checking", "downloading", "ready", "current", "error"};
-  const size_t capacity = _ota.capacity();
-  String result = "{\"state\":\"" + String(names[unsigned(status.state)]) + "\"";
-  result += ",\"version\":\"" + String(FirmwareUpdate::version()) + "\"";
-  result += ",\"newVersion\":\"" + String(status.newVersion) + "\"";
-  result += ",\"checkingVersion\":" + String(status.checkingVersion ? "true" : "false");
-  result += ",\"board\":\"" + String(BOARD_NAME) + "\"";
-  result += ",\"available\":" + String(capacity ? "true" : "false");
-  result += ",\"internet\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false");
-  result += ",\"capacity\":" + String((unsigned long)capacity);
-  result += ",\"progress\":" + String(status.total ? status.received * 100 / status.total : 0);
-  result += ",\"message\":\"" + escJson(status.message) + "\"}";
-  return result;
-}
-
-void CaptivePortal::handleOtaUpload() {
-  auto& upload = _srv.upload();
-  if (upload.status == UPLOAD_FILE_ABORTED && _uploadOwned) {
-    _ota.abort("Загрузка файла прервалась. Повторите попытку.");
-    _uploadRejected = true; _uploadOwned = false;
-    return;
-  }
-  if (upload.status == UPLOAD_FILE_START) {
-    if (_uploadOwned) {
-      _ota.abort("Загружайте только один firmware.bin за один раз.");
-      _uploadRejected = true;
-      return;
-    }
-    _uploadEnded = false;
-    _uploadRejected = true;
-    if (_ota.checkingAvailability()) return;
-    if (!ota_image::token(_otaToken, _srv.header("X-OTA-Token").c_str()) || _ota.busy() || _restartPending) return;
-    const String sizeText = _srv.arg("size");
-    uint32_t size = 0;
-    if (sizeText.isEmpty() || sizeText.length() > 8) return;
-    for (size_t i = 0; i < sizeText.length(); ++i) {
-      if (sizeText[i] < '0' || sizeText[i] > '9') return;
-      size = size * 10 + unsigned(sizeText[i] - '0');
-    }
-    _uploadOwned = true;
-    _uploadRejected = !_ota.startUpload(size);
-  } else if (_uploadOwned && !_uploadRejected) {
-    if (upload.status == UPLOAD_FILE_WRITE) _uploadRejected = !_ota.write(upload.buf, upload.currentSize);
-    else if (upload.status == UPLOAD_FILE_END) _uploadEnded = true;
-  }
-}
-
-void CaptivePortal::finishOtaUpload() {
-  if (!otaAuthorized()) return;
-  if (!_uploadOwned && _ota.checkingAvailability()) { _srv.send(409, "text/plain; charset=utf-8", "Проверяется версия прошивки. Повторите через несколько секунд."); return; }
-  if (!_uploadOwned) { _srv.send(409, "text/plain; charset=utf-8", "Файл не принят или обновление уже выполняется."); return; }
-  if (!_uploadEnded && !_uploadRejected) _ota.abort("Загрузка файла не завершена.");
-  if (_uploadEnded && !_uploadRejected) _ota.finish();
-  _uploadOwned = false;
-  _srv.send(_ota.ready() ? 200 : 400, "application/json; charset=utf-8", otaStatusJson());
 }
 
 // Проверяем поля до записи и обновляем рабочие параметры только после успешного сохранения.

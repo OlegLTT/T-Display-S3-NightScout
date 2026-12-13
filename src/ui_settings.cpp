@@ -12,11 +12,7 @@
 static constexpr int margin = 6;
 static constexpr int gap    = 6;
 
-#if defined(BOARD_TDISPLAY_S3)
-static constexpr int qrBig = 104, qrSmall = 64, footerHeight = 34;
-#else
-static constexpr int qrBig = 104, qrSmall = 64, footerHeight = 44;
-#endif
+static constexpr int qrBig = 104, qrSmall = 64, footerHeight = 18;
 
 static lv_obj_t* settings_screen = nullptr;
 
@@ -33,7 +29,6 @@ static lv_obj_t* label_l2b   = nullptr;
 static lv_obj_t* label_url   = nullptr;
 static lv_obj_t* firmware_footer = nullptr;
 static lv_obj_t* firmware_text = nullptr;
-static void (*update_callback)() = nullptr;
 
 static char lastWifiPayload[320] = {0};
 static char lastUrlPayload[32]   = {0};
@@ -248,15 +243,8 @@ lv_qrcode_set_quiet_zone(qr_url, true);
   lv_qrcode_update(qr_wifi, "", 0);
   lv_qrcode_update(qr_url,  "", 0);
 
-#if defined(BOARD_M5CORE_S3)
-  firmware_footer = lv_button_create(settings_screen);
-  lv_obj_add_event_cb(firmware_footer, [](lv_event_t*) {
-    if (update_callback && !lv_obj_has_state(firmware_footer, LV_STATE_DISABLED)) update_callback();
-  }, LV_EVENT_CLICKED, nullptr);
-#else
   firmware_footer = lv_obj_create(settings_screen);
   lv_obj_remove_flag(firmware_footer, LV_OBJ_FLAG_CLICKABLE);
-#endif
   lv_obj_remove_style_all(firmware_footer);
   lv_obj_remove_flag(firmware_footer, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_size(firmware_footer, W, footerHeight);
@@ -275,12 +263,9 @@ lv_qrcode_set_quiet_zone(qr_url, true);
   return settings_screen;
 }
 
-void ui_settings_set_update_callback(void (*callback)()) { update_callback = callback; }
-void ui_settings_set_firmware_info(const char* text, bool busy) {
+void ui_settings_set_firmware_info(const char* text) {
   if (!firmware_text) return;
   if (std::strcmp(lv_label_get_text(firmware_text), text)) lv_label_set_text(firmware_text, text);
-  if (busy) lv_obj_add_state(firmware_footer, LV_STATE_DISABLED);
-  else lv_obj_remove_state(firmware_footer, LV_STATE_DISABLED);
 }
 
 void ui_settings_update_connection(const char* ssid, const char* pass, const char* urlPayload) {

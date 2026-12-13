@@ -2,7 +2,6 @@
 #include "app_constants.h"
 #include "ui_clock.h"
 #include "ui_layout.h"
-#include "ui_firmware_notice.h"
 #include "ui_navigation.h"
 #include "fonts.h"
 #include <Arduino.h>
@@ -41,7 +40,6 @@ static lv_obj_t* lbl_wd    = nullptr;
 static lv_obj_t* lbl_sgv   = nullptr;
 static lv_obj_t* lbl_delta = nullptr;
 static lv_obj_t* lbl_age   = nullptr;
-static lv_obj_t* lbl_update = nullptr;
 
 static lv_obj_t* top_mid   = nullptr;
 static lv_obj_t* arrow_box = nullptr;
@@ -53,9 +51,6 @@ static constexpr int32_t AR_BOX_H = trend_arrow::clock_geometry.height;
 
 static NsUiCache g_cache;
 
-void clock_set_update_available(bool available) {
-  ui_firmware_notice::show(lbl_update, available);
-}
 
 static inline void color_to_rgb24(lv_color_t c, uint8_t& r, uint8_t& g, uint8_t& b) {
 
@@ -169,7 +164,7 @@ lv_obj_t* ui_clock_create() {
   lv_obj_align(lbl_wd, LV_ALIGN_BOTTOM_RIGHT, 0, -2);
 
   ui_navigation::attach(g_scr_clock);
-  lbl_update = ui_firmware_notice::create(g_scr_clock, true);
+
   g_cache.reset();
   return g_scr_clock;
 }

@@ -1,2 +1,2 @@
 #pragma once
-#define NS_FIRMWARE_VERSION "1.1.6"
+#define NS_FIRMWARE_VERSION "1.1.7"
