@@ -2,6 +2,7 @@
 #include "app_constants.h"
 #include "nightscout_client.h"
 #include "nightscout_alarm_state.h"
+#include "glucose_display.h"
 #include "logs.h"
 #include <math.h>
 #include <time.h>
@@ -427,13 +428,13 @@ static int entryToBatteryPercent(gson::Entry e) {
   return static_cast<int>(percent);
 }
 
-static float entryToDeltaNumber(gson::Entry e) {
+static double entryToFiniteNumber(gson::Entry e) {
   if (!e || (!e.is(gson::Type::Int) && !e.is(gson::Type::Float)
              && !e.is(gson::Type::String))) return NAN;
   char text[32];
   if (e.value().length() >= sizeof(text) || !entryToCstr(e, text, sizeof(text))) return NAN;
   char* end = nullptr;
-  const float value = strtof(text, &end);
+  const double value = strtod(text, &end);
   if (end == text || !isfinite(value)) return NAN;
   while (*end && isspace(static_cast<unsigned char>(*end))) ++end;
   return *end ? NAN : value;
@@ -443,9 +444,18 @@ static float parseDelta(gson::Entry delta) {
   if (!delta) return NAN;
   // Готовая дельта Nightscout: сервер уже учитывает свой интервал и интерполяцию.
   // Здесь меняются только единицы измерения, без пересчёта absolute/elapsedMins.
-  const float mgdl = entryToDeltaNumber(delta.get(SH("mgdl")));
+  const float mgdl = entryToFiniteNumber(delta.get(SH("mgdl")));
   return isfinite(mgdl) ? ns_alarm::mgdl_to_mmol(mgdl)
-                       : entryToDeltaNumber(delta.get(SH("scaled")));
+                       : entryToFiniteNumber(delta.get(SH("scaled")));
+}
+
+static void parseGlucose(gson::Entry reading, NightscoutData& out) {
+  const double mgdl = entryToFiniteNumber(reading.get(SH("mgdl")));
+  const double scaled = entryToFiniteNumber(reading.get(SH("scaled")));
+  const float raw = float(mgdl), ready = float(scaled);
+  out.sgv_mmol = isfinite(raw) && raw > 0 ? ns_alarm::mgdl_to_mmol(raw)
+      : isfinite(ready) && ready > 0 ? ready : NAN;
+  out.sgv_display_mmol = glucose_display::server_mmol(scaled, mgdl);
 }
 
 // Разбор свойств Nightscout; проценты заряда и напряжение помпы — разные показатели.
@@ -473,8 +483,7 @@ bool NightscoutClient::parseV2Properties(const String& json, NightscoutData& out
   }
 
   gson::Entry sg0 = sgvs.get((int)0);
-  const float mgdl = entryToFloatAny(sg0.get(SH("mgdl")));
-  out.sgv_mmol = isfinite(mgdl) ? ns_alarm::mgdl_to_mmol(mgdl) : entryToFloatAny(sg0.get(SH("scaled")));
+  parseGlucose(sg0, out);
   out.update_time_ms = (uint64_t)bgnow.get(SH("mills")).toInt64();
 
   strlcpy(out.trend, "N/A", sizeof(out.trend));

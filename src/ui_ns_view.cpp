@@ -73,8 +73,15 @@ NsUiView ns_make_view(const NightscoutData& ns) {
 
   v.stale = (v.ageCat == 3);
 
+  float display_sgv = ns.sgv_mmol;
+#if defined(BOARD_M5CORE_S3)
+  // Restore CoreS3's server-provided glucose value on both screens. Keep the
+  // unrounded normalized reading for the existing threshold/alarm decisions.
+  if (std::isfinite(ns.sgv_display_mmol) && ns.sgv_display_mmol > 0)
+    display_sgv = ns.sgv_display_mmol;
+#endif
   if (v.ok && !v.stale && std::isfinite(ns.sgv_mmol) && ns.sgv_mmol > 0.0f) {
-    std::snprintf(v.sgv, sizeof(v.sgv), "%.1f", ns.sgv_mmol);
+    std::snprintf(v.sgv, sizeof(v.sgv), "%.1f", display_sgv);
   } else {
     std::snprintf(v.sgv, sizeof(v.sgv), "--");
   }

@@ -9,6 +9,8 @@
 #include "ui_logs.h"
 #include "ui_overlay.h"
 #include "gfx/display_buffers.h"
+#include "glucose_display.h"
+#include "nightscout_alarm_state.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -217,6 +219,53 @@ bool check_firmware_notice(lv_obj_t* screens[2], const char* output) {
         if (lv_mem_test() != LV_RESULT_OK) return false;
     }
     std::puts("PASS: white update notice, hidden/current state, both screens and native display size");
+    return true;
+}
+
+bool check_server_glucose(lv_obj_t* screens[2]) {
+    struct Example { float mgdl; double scaled; const char* server; const char* normalized; };
+    const float missing = std::numeric_limits<float>::quiet_NaN();
+    const Example examples[] = {
+        {84, 4.64, "4.6", "4.7"}, {77, 4.25, "4.3", "4.3"},
+        {79, 4.35, "4.4", "4.4"}, {145, 8.1, "8.1", "8.0"},
+        {84, missing, "4.7", "4.7"}, {84, 84, "4.7", "4.7"}, {63, 3.5, "3.5", "3.5"}
+    };
+    NightscoutData data;
+    data.ok = true;
+    data.update_time_ms = uint64_t(std::time(nullptr)) * 1000;
+    const float bounds[] = {ns_alarm::mgdl_to_mmol(63), ns_alarm::mgdl_to_mmol(72),
+                            ns_alarm::mgdl_to_mmol(180), ns_alarm::mgdl_to_mmol(216)};
+    std::memcpy(data.sgvBounds, bounds, sizeof(bounds));
+    std::strcpy(data.trend, "Flat");
+    for (const auto& example : examples) {
+        data.sgv_mmol = ns_alarm::mgdl_to_mmol(example.mgdl);
+        data.sgv_display_mmol = glucose_display::server_mmol(example.scaled, example.mgdl);
+        auto raw_data = data; raw_data.sgv_display_mmol = missing;
+        const auto view = ns_make_view(data);
+        const auto raw_view = ns_make_view(raw_data);
+        const char* expected =
+#if defined(BOARD_M5CORE_S3)
+            example.server;
+#else
+            example.normalized;
+#endif
+        if (std::strcmp(view.sgv, expected) || rgb(view.zoneCol) != rgb(raw_view.zoneCol)) return false;
+        for (int i = 0; i < 2; ++i) {
+            lv_screen_load(screens[i]);
+            if (i) clock_update_full(data); else main_update_full(data);
+            advance(300);
+            if (!find_label(screens[i], expected)) return false;
+        }
+        if (data.sgv_mmol != raw_data.sgv_mmol) return false;
+    }
+    if (rgb(ns_make_view(data).zoneCol) != 0xFF0000
+        || ns_alarm::classify(data.sgv_mmol, 0, bounds) != ns_alarm::Kind::UrgentLow) return false;
+    data.update_time_ms -= 16 * 60 * 1000;
+    if (std::strcmp(ns_make_view(data).sgv, "--")) return false;
+    data.update_time_ms = uint64_t(std::time(nullptr)) * 1000;
+    data.ok = false;
+    if (std::strcmp(ns_make_view(data).sgv, "--")) return false;
+    std::puts("PASS: CoreS3 server glucose on both screens, native mmol rounding, fallbacks and unchanged alarm boundaries");
     return true;
 }
 
@@ -483,6 +532,7 @@ int main(int argc, char** argv) {
     if (!check_alarm_touch()) return 11;
 #endif
     lv_obj_t* screens[] = {main_screen, clock_screen};
+    if (!check_server_glucose(screens)) return 18;
     if (!check_alarm_animation(screens, argc > 1 ? argv[1] : nullptr)) return 13;
     if (!check_delta_colors(screens, argc > 1 ? argv[1] : nullptr)) return 7;
     if (!check_firmware_notice(screens, argc > 1 ? argv[1] : nullptr)) return 12;

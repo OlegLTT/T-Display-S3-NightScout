@@ -9,6 +9,9 @@ struct NightscoutData {
   bool from_lan = false;
   int http = 0;
   float sgv_mmol = NAN;
+  // Готовое значение Nightscout для отображения; NAN — использовать sgv_mmol.
+  // Нормализованное исходное sgv_mmol по-прежнему определяет пороги и тревоги.
+  float sgv_display_mmol = NAN;
   float delta_mmol = NAN; // Готовая дельта Nightscout в ммоль/л.
   uint64_t update_time_ms = 0;
   char trend[24] = "N/A";
