@@ -30,21 +30,16 @@ for (const [board, family] of Object.entries(expected)) {
   assert.equal(bytes.readUInt16LE(bootOffset + 12), family === 'ESP32' ? 0 : 9);
   assert.equal(bytes.readUInt16LE(0x10000 + 12), family === 'ESP32' ? 0 : 9);
   fixtures[board] = { manifest, bytes };
-  const otaText=fs.readFileSync(path.join(root,'ota',`${board}.json`),'utf8');
-  assert(otaText.startsWith('{') && otaText.endsWith('}'),'Keep feeds readable by the v1.1.0 GSON parser');
-  const ota=JSON.parse(otaText);
-  assert.equal(ota.schema,1);
-  assert.equal(ota.board,board);
-  assert.equal(ota.version,manifest.version);
-  assert.equal(ota.url,`https://olegltt.github.io/T-Display-S3-NightScout/firmware/v${ota.version}/${board}-app.bin`);
-  const application=fs.readFileSync(path.join(root,'firmware',`v${ota.version}`,`${board}-app.bin`));
-  assert.equal(application.length,ota.size);
-  assert.equal(createHash('sha256').update(application).digest('hex'),ota.sha256);
-  assert.deepEqual(application,bytes.subarray(0x10000),'Full image and OTA must contain the same application');
+  const application=bytes.subarray(0x10000);
+  assert.equal(application[0],0xE9);
+  assert.equal(application[23],1,'Application has an appended image digest');
+  assert.deepEqual(application.subarray(-32),createHash('sha256').update(application.subarray(0,-32)).digest());
   const field=offset=>application.subarray(offset,offset+16).toString('ascii').replace(/\0+$/,'');
   assert.equal(field(288),'NSMONITOR-OTA1');
   assert.equal(field(304),board);
-  assert.equal(field(320),ota.version);
+  assert.equal(field(320),manifest.version);
+  for (const marker of ['/ota/github','/ota/upload','X-OTA-Token','otaCard'])
+    assert.equal(application.includes(Buffer.from(marker)),false,'No wireless update handler: '+marker);
 }
 const cards = [...html.matchAll(/name="board" value="([^"]+)"/g)].map(match => match[1]).sort();
 assert.deepEqual(cards, Object.keys(expected).sort());
@@ -167,7 +162,7 @@ async function main() {
   }
   console.log('PASS: all three browser images, chip IDs, checksums, page assets and board selection');
   console.log('PASS: consent reset, wrong chip, corrupt firmware, invalid manifests and unsupported browsers');
-  console.log('PASS: OTA feeds, application checksums, fixed model/version identifiers and full-image equivalence');
+  console.log('PASS: USB application checksums, fixed model/version identifiers and removed wireless update handlers');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

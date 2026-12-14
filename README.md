@@ -17,9 +17,9 @@
 
 **[Установить через браузер](https://olegltt.github.io/T-Display-S3-NightScout/)** — Chrome или Edge на компьютере.
 
-Ранее опубликованные прошивки для всех трёх плат и инструкция по установке:
-[релиз v1.1.6](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.6).
-Текущий исходный код версии 1.1.7 использует только прошивку через USB.
+Готовые прошивки для всех трёх плат и инструкция по установке:
+[релиз v1.1.7](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.7).
+Версия 1.1.7 использует только прошивку через USB.
 
 [Установка и обновление](#установка-и-обновление) ·
 [Первое подключение](#первое-подключение) ·
@@ -448,7 +448,7 @@ pio run -e m5stack -t upload
 Приложение `firmware.bin` записывается по адресу `0x10000` при совместимой
 разметке Flash. Полный образ `firmware-full.bin` записывается по адресу `0x0`
 и очищает настройки. Команды для ESP32 и ESP32-S3 приведены в `INSTALL-RU.md`
-в [релизе v1.1.6](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.6).
+в [релизе v1.1.7](https://github.com/OlegLTT/T-Display-S3-NightScout/releases/tag/v1.1.7).
 
 Обновление приложения через USB с сохранением NVS при совместимой разметке:
 
@@ -683,7 +683,7 @@ node --experimental-vm-modules test/test_web_installer.js
 `m5stack` после фиксации исходников прошивки в Git:
 
 ```powershell
-python scripts/package_m5stack_web.py --version 1.1.6
+python scripts/package_m5stack_web.py --version 1.1.7
 ```
 
 Скрипт проверяет ESP32, параметры Flash, раздел приложения и соответствие ELF,
