@@ -1,6 +1,6 @@
 {
   "name": "Nightscout Monitor - M5Stack CoreS3 / CoreS3 SE",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "board": "cores3",
   "new_install_prompt_erase": false,
   "new_install_improv_wait_time": 0,
@@ -9,13 +9,13 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "../firmware/v1.1.6/cores3.bin",
+          "path": "../firmware/v1.1.7/cores3.bin",
           "offset": 0
         }
       ]
     }
   ],
-  "sha256": "46cae4a322813a0d4f25fe3dac3d8855aae271ba5994ba9d85c4e5cc8d89278a",
-  "size": 1713440,
-  "source_commit": "714f2d7a9b06e0985d8b464df2747c00a91f3877"
+  "sha256": "b11b68f035484fec37dc59a58e8d65370faff96a19117b7b59f55875d5d7e210",
+  "size": 1683024,
+  "source_commit": "4129a2ac3e6d29365e216588d299e7a03f841a9d"
 }
